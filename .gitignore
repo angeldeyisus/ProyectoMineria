@@ -1,0 +1,19 @@
+# Dependencias y compilación
+node_modules/
+dist/
+
+# Base de datos SQLite generada en ejecución
+data/*.sqlite
+data/*.sqlite-wal
+data/*.sqlite-shm
+
+# Logs y variables locales
+*.log
+.env
+.env.local
+
+# Archivos del SO / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

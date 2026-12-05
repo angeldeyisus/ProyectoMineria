@@ -1,0 +1,40 @@
+{
+  "name": "mvts-minera",
+  "version": "1.0.0",
+  "description": "MVTS (Map View Traffic System) - Sistema Distribuido de Monitoreo de Tránsito Minero con 5 Estrategias de Comunicación y Principios S.O.L.I.D.",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit && tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "start:all": "node --no-warnings=ExperimentalWarning ./node_modules/tsx/dist/cli.mjs src/orchestrator/start-all.ts",
+    "start:broker": "node --no-warnings=ExperimentalWarning ./node_modules/tsx/dist/cli.mjs src/infrastructure-nodes/mqtt-broker/main.ts",
+    "start:vehicles": "node --no-warnings=ExperimentalWarning ./node_modules/tsx/dist/cli.mjs src/services/vehicle-manager/main.ts",
+    "start:lights": "node --no-warnings=ExperimentalWarning ./node_modules/tsx/dist/cli.mjs src/services/traffic-light-manager/main.ts",
+    "start:congestion": "node --no-warnings=ExperimentalWarning ./node_modules/tsx/dist/cli.mjs src/services/congestion-engine/main.ts",
+    "start:reports": "node --no-warnings=ExperimentalWarning ./node_modules/tsx/dist/cli.mjs src/services/report-generator/main.ts",
+    "start:sim-lights": "node --no-warnings=ExperimentalWarning ./node_modules/tsx/dist/cli.mjs src/simulators/traffic-light-controller/main.ts",
+    "start:sim-vehicles": "node --no-warnings=ExperimentalWarning ./node_modules/tsx/dist/cli.mjs src/simulators/vehicle-onboard/main.ts",
+    "start:web-operator": "node --no-warnings=ExperimentalWarning ./node_modules/tsx/dist/cli.mjs src/web-servers/control-center/main.ts",
+    "start:web-manager": "node --no-warnings=ExperimentalWarning ./node_modules/tsx/dist/cli.mjs src/web-servers/managerial-viewer/main.ts"
+  },
+  "dependencies": {
+    "@grpc/grpc-js": "^1.12.5",
+    "@grpc/proto-loader": "^0.7.13",
+    "aedes": "^0.51.3",
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "mqtt": "^5.10.3",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.10.0",
+    "@types/ws": "^8.5.14",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3",
+    "vitest": "^2.1.8"
+  }
+}

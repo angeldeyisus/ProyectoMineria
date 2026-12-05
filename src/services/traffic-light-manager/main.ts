@@ -1,0 +1,106 @@
+import http from 'node:http';
+import cors from 'cors';
+import express from 'express';
+import { loadServiceConfig, MvtsServiceConfig } from '../../shared/config/ServiceConfig';
+import { ConsoleLogger } from '../../shared/infrastructure/logging/ConsoleLogger';
+import { MqttAdapter } from '../../shared/infrastructure/messaging/MqttAdapter';
+import { openMvtsDatabase } from '../../shared/infrastructure/persistence/SqliteConnection';
+import { SqliteTrafficLightRepository } from '../../shared/infrastructure/persistence/SqliteTrafficLightRepository';
+import { TrafficLightControlService } from './application/TrafficLightControlService';
+import { TcpTrafficLightServer } from './infrastructure/TcpTrafficLightServer';
+import { TrafficLightGrpcServer } from './infrastructure/TrafficLightGrpcServer';
+import { createTrafficLightHttpRouter } from './infrastructure/TrafficLightHttpRouter';
+
+export interface RunningTrafficLightManager {
+  stop(): Promise<void>;
+}
+
+/**
+ * Composition Root del microservicio "Gestor de Semáforos" (DIP).
+ */
+export async function startTrafficLightManagerService(
+  customConfig?: Partial<MvtsServiceConfig>
+): Promise<RunningTrafficLightManager> {
+  const base = loadServiceConfig();
+  const config: MvtsServiceConfig = {
+    ...base,
+    ...customConfig,
+    mqtt: { ...base.mqtt, ...customConfig?.mqtt },
+    trafficLightManager: { ...base.trafficLightManager, ...customConfig?.trafficLightManager }
+  };
+
+  const logger = new ConsoleLogger('Gestor-Semaforos');
+  const db = openMvtsDatabase(config.dbPath);
+
+  const lightRepo = new SqliteTrafficLightRepository(db);
+  const mqttAdapter = new MqttAdapter(
+    config.mqtt.url,
+    `mvts-traffic-light-manager-${process.pid}`,
+    logger
+  );
+  await mqttAdapter.connect();
+
+  const tcpServer = new TcpTrafficLightServer(logger);
+  const controlService = new TrafficLightControlService(
+    lightRepo,
+    lightRepo,
+    tcpServer,
+    mqttAdapter,
+    logger
+  );
+
+  await tcpServer.start(config.trafficLightManager.tcpPort, {
+    onHello: async (controllerId, payload) => {
+      await controlService.handleControllerHello(controllerId, payload);
+    },
+    onStateReport: async (controllerId, payload) => {
+      await controlService.handleControllerStateReport(controllerId, payload);
+    },
+    onDisconnect: async (controllerId) => {
+      await controlService.handleControllerDisconnect(controllerId);
+    }
+  });
+
+  const grpcServer = new TrafficLightGrpcServer(controlService, logger);
+  await grpcServer.start(config.trafficLightManager.grpcHost, config.trafficLightManager.grpcPort);
+
+  const app = express();
+  app.use(cors());
+  app.use(express.json());
+  app.use(createTrafficLightHttpRouter(controlService));
+
+  const httpServer = http.createServer(app);
+  await new Promise<void>((resolve, reject) => {
+    httpServer.once('error', reject);
+    httpServer.listen(config.trafficLightManager.httpPort, '0.0.0.0', () => {
+      logger.info(`API REST Gestor de Semáforos escuchando en http://0.0.0.0:${config.trafficLightManager.httpPort}`);
+      resolve();
+    });
+  });
+
+  return {
+    stop: async () => {
+      await grpcServer.stop();
+      await tcpServer.stop();
+      await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+      await mqttAdapter.disconnect();
+      db.close();
+    }
+  };
+}
+
+if (require.main === module) {
+  startTrafficLightManagerService()
+    .then((service) => {
+      const shutdown = async (): Promise<void> => {
+        await service.stop();
+        process.exit(0);
+      };
+      process.on('SIGINT', shutdown);
+      process.on('SIGTERM', shutdown);
+    })
+    .catch((err) => {
+      console.error('Error iniciando Gestor de Semáforos:', err);
+      process.exit(1);
+    });
+}
