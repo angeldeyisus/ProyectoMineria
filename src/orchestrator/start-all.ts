@@ -2,6 +2,7 @@ import { ChildProcess, spawn } from 'node:child_process';
 import net from 'node:net';
 import path from 'node:path';
 import { loadServiceConfig } from '../shared/config/ServiceConfig';
+import { assertSecurityPreflight, loadSecurityConfig } from '../shared/security/SecurityConfig';
 
 interface NodeLaunchSpec {
   readonly name: string;
@@ -37,6 +38,24 @@ function waitForTcpPort(port: number, host = '127.0.0.1', timeoutMs = 20_000): P
  * garantizando comunicación real por red (MQTT, Sockets TCP, gRPC, WebSockets y REST).
  */
 async function main(): Promise<void> {
+  const security = loadSecurityConfig();
+  if (security.mode === 'demo') {
+    if (process.env.MVTS_ALLOW_INSECURE_DEMO !== '1') {
+      throw new Error(
+        'El modo demo utiliza canales sin cifrar y requiere consentimiento explícito: ' +
+        'MVTS_ALLOW_INSECURE_DEMO=1. No expongas estos puertos en una red no confiable.'
+      );
+    }
+    console.warn('[MVTS] MODO DEMO INSEGURO: no usar en redes no confiables.');
+  } else {
+    assertSecurityPreflight(security);
+    if (process.env.MVTS_SECURE_CHANNELS_READY !== '1') {
+      throw new Error(
+        'Certificados preparados, pero los adaptadores de MQTT, TCP, gRPC y web aún requieren ' +
+        'integración y auditoría de seguridad. No se iniciarán canales inseguros como "secure".'
+      );
+    }
+  }
   const config = loadServiceConfig();
   const rootDir = path.resolve(__dirname, '../..');
   const tsxCli = path.join(rootDir, 'node_modules', 'tsx', 'dist', 'cli.mjs');

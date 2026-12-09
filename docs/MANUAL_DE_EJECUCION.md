@@ -16,6 +16,8 @@ npm run build
 npm test
 ```
 
+> **Seguridad del tercer avance:** la ejecución documentada abajo es la prueba de concepto previa, **sin TLS ni autenticación**. Para ejecutarla con el orquestador, habilita conscientemente `MVTS_ALLOW_INSECURE_DEMO=1` y usa solamente una red confiable. Consulta [Contrato común de seguridad](CONTRATO_DE_SEGURIDAD.md) para generar certificados y seguir el estado de la integración segura; no confundir la prueba funcional anterior con una prueba de seguridad.
+
 - `npm run build`: Verifica tipos estrictos de TypeScript y compila a `dist/`.
 - `npm test`: Ejecuta las pruebas unitarias (principios SOLID y protocolo TCP) y la prueba de integración distribuida End-to-End (MQTT + TCP + gRPC + WebSocket + REST).
 
@@ -26,8 +28,10 @@ npm test
 ### Opción A: Arrancar todos los nodos distribuidos con un solo comando (Recomendado)
 
 ```bash
-npm run start:all
+MVTS_ALLOW_INSECURE_DEMO=1 npm run start:all
 ```
+
+En PowerShell: `$env:MVTS_ALLOW_INSECURE_DEMO='1'; npm run start:all`. Los servicios iniciados individualmente tampoco implementan aún la seguridad y deben quedar aislados de redes no confiables.
 
 El orquestador (`src/orchestrator/start-all.ts`) lanza **9 procesos independientes del sistema operativo**, respetando el orden de dependencias:
 

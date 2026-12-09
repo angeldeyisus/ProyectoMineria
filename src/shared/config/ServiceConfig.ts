@@ -1,7 +1,10 @@
 import path from 'node:path';
+import { loadSecurityConfig, MvtsSecurityConfig } from '../security/SecurityConfig';
 
 export interface MvtsServiceConfig {
   readonly dbPath: string;
+  /** Opcional para conservar los tests existentes; los servicios usan loadSecurityConfig() por defecto. */
+  readonly security?: MvtsSecurityConfig;
   readonly mqtt: {
     readonly host: string;
     readonly port: number;
@@ -37,6 +40,7 @@ export function loadServiceConfig(): MvtsServiceConfig {
 
   return {
     dbPath: process.env.MVTS_DB_PATH ?? path.join(projectRoot, 'data', 'mvts.sqlite'),
+    security: loadSecurityConfig(),
     mqtt: {
       host: mqttHost,
       port: mqttPort,

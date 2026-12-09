@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "security:setup": "node scripts/setup-security.cjs",
     "start:all": "node --no-warnings=ExperimentalWarning ./node_modules/tsx/dist/cli.mjs src/orchestrator/start-all.ts",
     "start:broker": "node --no-warnings=ExperimentalWarning ./node_modules/tsx/dist/cli.mjs src/infrastructure-nodes/mqtt-broker/main.ts",
     "start:vehicles": "node --no-warnings=ExperimentalWarning ./node_modules/tsx/dist/cli.mjs src/services/vehicle-manager/main.ts",
