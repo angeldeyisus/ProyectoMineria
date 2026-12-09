@@ -9,6 +9,7 @@ import { openMvtsDatabase } from '../../shared/infrastructure/persistence/Sqlite
 import { SqliteMaterialDeliveryRepository } from '../../shared/infrastructure/persistence/SqliteMaterialDeliveryRepository';
 import { SqliteVehicleRepository } from '../../shared/infrastructure/persistence/SqliteVehicleRepository';
 import { MQTT_TOPICS } from '../../shared/protocols/MqttTopics';
+import { GrpcSecurity } from '../../shared/security/GrpcSecurity';
 import { MaterialDeliveryService } from './application/MaterialDeliveryService';
 import { VehicleTrackingService } from './application/VehicleTrackingService';
 import { VehicleGrpcServer } from './infrastructure/VehicleGrpcServer';
@@ -72,7 +73,12 @@ export async function startVehicleManagerService(
       1
     );
 
-    const grpcServer = new VehicleGrpcServer(deliveryService, trackingService, logger);
+    const grpcServer = new VehicleGrpcServer(
+      deliveryService,
+      trackingService,
+      logger,
+      GrpcSecurity.forIdentity('vehicle-manager', config.security)
+    );
     await grpcServer.start(config.vehicleManager.grpcHost, config.vehicleManager.grpcPort);
 
     const app = express();

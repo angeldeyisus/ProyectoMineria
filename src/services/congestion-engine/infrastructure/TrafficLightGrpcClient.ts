@@ -1,6 +1,7 @@
 import * as grpc from '@grpc/grpc-js';
 import { TrafficLightColor, TrafficLightControlMode } from '../../../shared/domain/entities/TrafficLight';
 import { loadMvtsGrpcPackage } from '../../../shared/protocols/GrpcLoader';
+import { GrpcSecurity, grpcDeadline } from '../../../shared/security/GrpcSecurity';
 
 export interface RemoteChangeLightResponse {
   readonly success: boolean;
@@ -24,11 +25,17 @@ export class TrafficLightGrpcClient {
     ) => void;
   };
 
-  constructor(host: string, port: number) {
+  constructor(
+    host: string,
+    port: number,
+    security: GrpcSecurity = GrpcSecurity.forIdentity('congestion-engine')
+  ) {
     const pkg = loadMvtsGrpcPackage();
+    // mTLS: se presenta como "congestion-engine" y exige que el servidor sea "traffic-light-manager"
     this.client = new pkg.TrafficLightControlService(
       `${host}:${port}`,
-      grpc.credentials.createInsecure()
+      security.channelCredentials(),
+      security.clientChannelOptions('traffic-light-manager')
     ) as unknown as typeof this.client;
   }
 
@@ -40,7 +47,7 @@ export class TrafficLightGrpcClient {
     reason: string;
   }): Promise<RemoteChangeLightResponse> {
     return new Promise((resolve, reject) => {
-      const deadline = new Date(Date.now() + 5000);
+      const deadline = grpcDeadline();
       this.client.ChangeLightState(
         {
           traffic_light_id: params.trafficLightId,

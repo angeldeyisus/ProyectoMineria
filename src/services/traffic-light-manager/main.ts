@@ -6,6 +6,7 @@ import { ConsoleLogger } from '../../shared/infrastructure/logging/ConsoleLogger
 import { MqttAdapter } from '../../shared/infrastructure/messaging/MqttAdapter';
 import { openMvtsDatabase } from '../../shared/infrastructure/persistence/SqliteConnection';
 import { SqliteTrafficLightRepository } from '../../shared/infrastructure/persistence/SqliteTrafficLightRepository';
+import { GrpcSecurity } from '../../shared/security/GrpcSecurity';
 import { TrafficLightControlService } from './application/TrafficLightControlService';
 import { TcpTrafficLightServer } from './infrastructure/TcpTrafficLightServer';
 import { TrafficLightGrpcServer } from './infrastructure/TrafficLightGrpcServer';
@@ -61,7 +62,11 @@ export async function startTrafficLightManagerService(
     }
   });
 
-  const grpcServer = new TrafficLightGrpcServer(controlService, logger);
+  const grpcServer = new TrafficLightGrpcServer(
+    controlService,
+    logger,
+    GrpcSecurity.forIdentity('traffic-light-manager', config.security)
+  );
   await grpcServer.start(config.trafficLightManager.grpcHost, config.trafficLightManager.grpcPort);
 
   const app = express();

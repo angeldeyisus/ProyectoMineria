@@ -11,6 +11,8 @@ import {
 import { MqttAdapter } from '../../shared/infrastructure/messaging/MqttAdapter';
 import { loadMvtsGrpcPackage } from '../../shared/protocols/GrpcLoader';
 import { MQTT_TOPICS } from '../../shared/protocols/MqttTopics';
+import { GrpcSecurity, grpcDeadline } from '../../shared/security/GrpcSecurity';
+import { isVehicleIdentity } from '../../shared/security/SecurityPolicy';
 
 export interface HaulTruckProfile {
   readonly id: string;
@@ -57,7 +59,8 @@ export class HaulTruckAgent {
     private readonly profile: HaulTruckProfile,
     mqttUrl: string,
     vehicleGrpcAddress: string,
-    private readonly logger: ILogger
+    private readonly logger: ILogger,
+    grpcSecurity?: GrpcSecurity
   ) {
     this.waypoints = [...profile.route.waypoints];
     const startIdx = Math.min(profile.initialProgressIndex, this.waypoints.length - 2);
@@ -80,10 +83,17 @@ export class HaulTruckAgent {
       }
     });
 
+    // mTLS: el camión se autentica con SU certificado (CN = CAM-0X) y verifica que
+    // el servidor sea "vehicle-manager". El servidor rechaza reportes a nombre de otro camión.
+    if (!isVehicleIdentity(profile.id)) {
+      throw new Error(`Perfil de camión sin identidad registrada: ${profile.id}`);
+    }
+    const security = grpcSecurity ?? GrpcSecurity.forIdentity(profile.id);
     const pkg = loadMvtsGrpcPackage();
     this.grpcClient = new pkg.VehicleDeliveryService(
       vehicleGrpcAddress,
-      grpc.credentials.createInsecure()
+      security.channelCredentials(),
+      security.clientChannelOptions('vehicle-manager')
     ) as unknown as typeof this.grpcClient;
   }
 
@@ -222,7 +232,7 @@ export class HaulTruckAgent {
           destination_zone: destinationZone,
           delivered_at: new Date().toISOString()
         },
-        { deadline: new Date(Date.now() + 5000) },
+        { deadline: grpcDeadline() },
         (err, res) => {
           if (err) {
             this.logger.warn('Error reportando entrega de material por gRPC', {

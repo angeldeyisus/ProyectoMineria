@@ -13,6 +13,7 @@ import { SqliteMaterialDeliveryRepository } from '../../shared/infrastructure/pe
 import { SqliteTrafficLightRepository } from '../../shared/infrastructure/persistence/SqliteTrafficLightRepository';
 import { SqliteVehicleRepository } from '../../shared/infrastructure/persistence/SqliteVehicleRepository';
 import { MQTT_TOPICS, ProtocolTraceEvent } from '../../shared/protocols/MqttTopics';
+import { GrpcSecurity } from '../../shared/security/GrpcSecurity';
 import { CongestionAnalysisService } from './application/CongestionAnalysisService';
 import { RedLightQueueStrategy } from './application/strategies/RedLightQueueStrategy';
 import { ZoneSpeedClusterStrategy } from './application/strategies/ZoneSpeedClusterStrategy';
@@ -73,7 +74,8 @@ export async function startCongestionEngineService(
 
   const lightGrpcClient = new TrafficLightGrpcClient(
     config.trafficLightManager.grpcHost,
-    config.trafficLightManager.grpcPort
+    config.trafficLightManager.grpcPort,
+    GrpcSecurity.forIdentity('congestion-engine', config.security)
   );
 
   await mqttAdapter.subscribe(

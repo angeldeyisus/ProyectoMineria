@@ -1,5 +1,6 @@
 import * as grpc from '@grpc/grpc-js';
 import { loadMvtsGrpcPackage } from '../../../shared/protocols/GrpcLoader';
+import { GrpcSecurity, grpcDeadline } from '../../../shared/security/GrpcSecurity';
 
 export interface LiveOperationalSnapshot {
   readonly fleet: {
@@ -36,16 +37,23 @@ export class OperationalGrpcSnapshotClient {
     ) => void;
   };
 
-  constructor(vehicleGrpcAddress: string, lightGrpcAddress: string) {
+  constructor(
+    vehicleGrpcAddress: string,
+    lightGrpcAddress: string,
+    security: GrpcSecurity = GrpcSecurity.forIdentity('report-generator')
+  ) {
     const pkg = loadMvtsGrpcPackage();
+    // mTLS: se presenta como "report-generator" y verifica la identidad de cada servidor
     this.vehicleClient = new pkg.VehicleDeliveryService(
       vehicleGrpcAddress,
-      grpc.credentials.createInsecure()
+      security.channelCredentials(),
+      security.clientChannelOptions('vehicle-manager')
     ) as unknown as typeof this.vehicleClient;
 
     this.lightClient = new pkg.TrafficLightControlService(
       lightGrpcAddress,
-      grpc.credentials.createInsecure()
+      security.channelCredentials(),
+      security.clientChannelOptions('traffic-light-manager')
     ) as unknown as typeof this.lightClient;
   }
 
@@ -61,7 +69,7 @@ export class OperationalGrpcSnapshotClient {
 
   private fetchFleet(): Promise<LiveOperationalSnapshot['fleet']> {
     return new Promise((resolve) => {
-      this.vehicleClient.GetFleetSnapshot({}, { deadline: new Date(Date.now() + 2000) }, (err, res) => {
+      this.vehicleClient.GetFleetSnapshot({}, { deadline: grpcDeadline(2000) }, (err, res) => {
         if (err || !res) {
           resolve({ totalVehicles: 0, activeVehicles: 0, stoppedVehicles: 0, reachable: false });
           return;
@@ -78,7 +86,7 @@ export class OperationalGrpcSnapshotClient {
 
   private fetchLights(): Promise<LiveOperationalSnapshot['trafficLights']> {
     return new Promise((resolve) => {
-      this.lightClient.GetTrafficLightsSnapshot({}, { deadline: new Date(Date.now() + 2000) }, (err, res) => {
+      this.lightClient.GetTrafficLightsSnapshot({}, { deadline: grpcDeadline(2000) }, (err, res) => {
         if (err || !res) {
           resolve({ totalLights: 0, redLights: 0, manualLights: 0, reachable: false });
           return;

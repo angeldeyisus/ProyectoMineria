@@ -1,4 +1,6 @@
 import { loadServiceConfig } from '../../shared/config/ServiceConfig';
+import { GrpcSecurity } from '../../shared/security/GrpcSecurity';
+import { isVehicleIdentity } from '../../shared/security/SecurityPolicy';
 import { MINE_ROUTES } from '../../shared/domain/value-objects/MineTopology';
 import { ConsoleLogger } from '../../shared/infrastructure/logging/ConsoleLogger';
 import { HaulTruckAgent, HaulTruckProfile } from './HaulTruckAgent';
@@ -71,7 +73,16 @@ export async function startVehicleSimulators(options?: {
   const logger = new ConsoleLogger('Dispositivos-Vehiculos');
 
   const selected = FLEET_PROFILES.filter((p) => !options?.onlyId || p.id === options.onlyId);
-  const agents = selected.map((profile) => new HaulTruckAgent(profile, mqttUrl, grpcAddr, logger));
+  const agents = selected.map((profile) => {
+    if (!isVehicleIdentity(profile.id)) throw new Error(`Camión sin identidad registrada: ${profile.id}`);
+    return new HaulTruckAgent(
+      profile,
+      mqttUrl,
+      grpcAddr,
+      logger,
+      GrpcSecurity.forIdentity(profile.id, config.security)
+    );
+  });
 
   await Promise.all(agents.map((a) => a.start()));
   logger.info(`Flota simulada iniciada (${agents.length} dispositivos a bordo)`, {

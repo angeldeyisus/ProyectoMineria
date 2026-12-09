@@ -7,6 +7,7 @@ import { MqttAdapter } from '../../shared/infrastructure/messaging/MqttAdapter';
 import { openMvtsDatabase } from '../../shared/infrastructure/persistence/SqliteConnection';
 import { SqliteCongestionRepository } from '../../shared/infrastructure/persistence/SqliteCongestionRepository';
 import { SqliteMaterialDeliveryRepository } from '../../shared/infrastructure/persistence/SqliteMaterialDeliveryRepository';
+import { GrpcSecurity } from '../../shared/security/GrpcSecurity';
 import { ReportGenerationService } from './application/ReportGenerationService';
 import {
   DailyPeriodStrategy,
@@ -52,7 +53,8 @@ export async function startReportGeneratorService(
 
   const grpcSnapshotClient = new OperationalGrpcSnapshotClient(
     `${config.vehicleManager.grpcHost}:${config.vehicleManager.grpcPort}`,
-    `${config.trafficLightManager.grpcHost}:${config.trafficLightManager.grpcPort}`
+    `${config.trafficLightManager.grpcHost}:${config.trafficLightManager.grpcPort}`,
+    GrpcSecurity.forIdentity('report-generator', config.security)
   );
 
   // Conexión opcional a MQTT para emitir trazas de observabilidad de peticiones REST
