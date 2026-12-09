@@ -11,6 +11,9 @@ data/*.sqlite-shm
 *.log
 .env
 .env.local
+# CA, certificados y llaves de desarrollo (incluye contraseña/llave de sesión)
+certs/
+.mvts-cert-*/
 
 # Archivos del SO / IDE
 .DS_Store
