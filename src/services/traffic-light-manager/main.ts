@@ -2,7 +2,6 @@ import http from 'node:http';
 import cors from 'cors';
 import express from 'express';
 import { loadServiceConfig, MvtsServiceConfig } from '../../shared/config/ServiceConfig';
-import { loadSecurityConfig } from '../../shared/security/SecurityConfig';
 import { ConsoleLogger } from '../../shared/infrastructure/logging/ConsoleLogger';
 import { MqttAdapter } from '../../shared/infrastructure/messaging/MqttAdapter';
 import { openMvtsDatabase } from '../../shared/infrastructure/persistence/SqliteConnection';
@@ -41,9 +40,7 @@ export async function startTrafficLightManagerService(
   );
   await mqttAdapter.connect();
 
-  const tcpServer = new TcpTrafficLightServer(logger, {
-    security: config.security ?? loadSecurityConfig()
-  });
+  const tcpServer = new TcpTrafficLightServer(logger);
   const controlService = new TrafficLightControlService(
     lightRepo,
     lightRepo,
