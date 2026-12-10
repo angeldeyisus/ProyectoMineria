@@ -2,17 +2,20 @@ import http from 'node:http';
 import cors from 'cors';
 import express from 'express';
 import { loadServiceConfig, MvtsServiceConfig } from '../../shared/config/ServiceConfig';
-import { MaterialDelivery } from '../../shared/domain/entities/MaterialDelivery';
-import { TrafficLight } from '../../shared/domain/entities/TrafficLight';
-import { Vehicle } from '../../shared/domain/entities/Vehicle';
 import { ConsoleLogger } from '../../shared/infrastructure/logging/ConsoleLogger';
 import { MqttAdapter } from '../../shared/infrastructure/messaging/MqttAdapter';
+import {
+  parseMaterialDeliveryEventPayload,
+  parseProtocolTraceEventPayload,
+  parseTrafficLightEventPayload,
+  parseVehicleEventPayload
+} from '../../shared/infrastructure/messaging/MqttPayloadValidator';
 import { openMvtsDatabase } from '../../shared/infrastructure/persistence/SqliteConnection';
 import { SqliteCongestionRepository } from '../../shared/infrastructure/persistence/SqliteCongestionRepository';
 import { SqliteMaterialDeliveryRepository } from '../../shared/infrastructure/persistence/SqliteMaterialDeliveryRepository';
 import { SqliteTrafficLightRepository } from '../../shared/infrastructure/persistence/SqliteTrafficLightRepository';
 import { SqliteVehicleRepository } from '../../shared/infrastructure/persistence/SqliteVehicleRepository';
-import { MQTT_TOPICS, ProtocolTraceEvent } from '../../shared/protocols/MqttTopics';
+import { MQTT_TOPICS } from '../../shared/protocols/MqttTopics';
 import { CongestionAnalysisService } from './application/CongestionAnalysisService';
 import { RedLightQueueStrategy } from './application/strategies/RedLightQueueStrategy';
 import { ZoneSpeedClusterStrategy } from './application/strategies/ZoneSpeedClusterStrategy';
@@ -50,7 +53,9 @@ export async function startCongestionEngineService(
   const mqttAdapter = new MqttAdapter(
     config.mqtt.url,
     `mvts-congestion-engine-${process.pid}`,
-    logger
+    logger,
+    undefined,
+    { identity: 'congestion-engine', security: config.security }
   );
   await mqttAdapter.connect();
 
@@ -79,7 +84,11 @@ export async function startCongestionEngineService(
   await mqttAdapter.subscribe(
     MQTT_TOPICS.eventVehicleUpdated,
     (_topic, payload) => {
-      const vehicle = JSON.parse(payload.toString('utf8')) as Vehicle;
+      const vehicle = parseVehicleEventPayload(payload);
+      if (!vehicle) {
+        logger.warn('Evento vehicleUpdated MQTT inválido ignorado');
+        return;
+      }
       analysisService.onVehicleUpdated(vehicle);
     },
     0
@@ -88,7 +97,11 @@ export async function startCongestionEngineService(
   await mqttAdapter.subscribe(
     MQTT_TOPICS.eventTrafficLightUpdated,
     (_topic, payload) => {
-      const light = JSON.parse(payload.toString('utf8')) as TrafficLight;
+      const light = parseTrafficLightEventPayload(payload);
+      if (!light) {
+        logger.warn('Evento trafficLightUpdated MQTT inválido ignorado');
+        return;
+      }
       analysisService.onTrafficLightUpdated(light);
     },
     1
@@ -97,7 +110,11 @@ export async function startCongestionEngineService(
   await mqttAdapter.subscribe(
     MQTT_TOPICS.eventDeliveryRecorded,
     (_topic, payload) => {
-      const delivery = JSON.parse(payload.toString('utf8')) as MaterialDelivery;
+      const delivery = parseMaterialDeliveryEventPayload(payload);
+      if (!delivery) {
+        logger.warn('Evento deliveryRecorded MQTT inválido ignorado');
+        return;
+      }
       wsGateway.broadcastDeliveryRecorded(delivery);
     },
     1
@@ -106,7 +123,11 @@ export async function startCongestionEngineService(
   await mqttAdapter.subscribe(
     MQTT_TOPICS.eventProtocolTrace,
     (_topic, payload) => {
-      const trace = JSON.parse(payload.toString('utf8')) as ProtocolTraceEvent;
+      const trace = parseProtocolTraceEventPayload(payload);
+      if (!trace) {
+        logger.warn('Evento protocolTrace MQTT inválido ignorado');
+        return;
+      }
       wsGateway.broadcastProtocolTrace(trace);
     },
     0

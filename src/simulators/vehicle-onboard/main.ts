@@ -1,6 +1,7 @@
 import { loadServiceConfig } from '../../shared/config/ServiceConfig';
 import { MINE_ROUTES } from '../../shared/domain/value-objects/MineTopology';
 import { ConsoleLogger } from '../../shared/infrastructure/logging/ConsoleLogger';
+import { MvtsSecurityConfig } from '../../shared/security/SecurityConfig';
 import { HaulTruckAgent, HaulTruckProfile } from './HaulTruckAgent';
 
 export interface RunningVehicleSimulators {
@@ -62,16 +63,20 @@ export async function startVehicleSimulators(options?: {
   mqttUrl?: string;
   vehicleGrpcAddress?: string;
   onlyId?: string;
+  security?: MvtsSecurityConfig;
 }): Promise<RunningVehicleSimulators> {
   const config = loadServiceConfig();
   const mqttUrl = options?.mqttUrl ?? config.mqtt.url;
   const grpcAddr =
     options?.vehicleGrpcAddress ??
     `${config.vehicleManager.grpcHost}:${config.vehicleManager.grpcPort}`;
+  const security = options?.security ?? config.security;
   const logger = new ConsoleLogger('Dispositivos-Vehiculos');
 
   const selected = FLEET_PROFILES.filter((p) => !options?.onlyId || p.id === options.onlyId);
-  const agents = selected.map((profile) => new HaulTruckAgent(profile, mqttUrl, grpcAddr, logger));
+  const agents = selected.map(
+    (profile) => new HaulTruckAgent(profile, mqttUrl, grpcAddr, logger, security)
+  );
 
   await Promise.all(agents.map((a) => a.start()));
   logger.info(`Flota simulada iniciada (${agents.length} dispositivos a bordo)`, {
