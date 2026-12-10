@@ -51,8 +51,12 @@
 
   // Conexión WebSocket con reconexión automática exponencial
   function connectWebSocket() {
+    if (MVTSAuth.required && !MVTSAuth.wsProtocols()) {
+      MVTSAuth.logout(); // sesión expirada
+      return;
+    }
     setWsStatus('connecting', 'Conectando WebSocket...');
-    const ws = new WebSocket(cfg.congestionWsUrl);
+    const ws = new WebSocket(cfg.congestionWsUrl, MVTSAuth.wsProtocols());
     state.ws = ws;
 
     ws.addEventListener('open', () => {
@@ -196,7 +200,7 @@
           ? { controlMode: 'AUTO', requestedBy: 'OPERADOR_CENTRAL_REST', reason }
           : { color, controlMode: 'MANUAL', requestedBy: 'OPERADOR_CENTRAL_REST', reason };
 
-      const res = await fetch(endpoint, {
+      const res = await MVTSAuth.fetch(endpoint, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
@@ -216,7 +220,7 @@
 
   async function resolveCongestion(congestionId) {
     try {
-      const res = await fetch(
+      const res = await MVTSAuth.fetch(
         `${cfg.congestionApiBase}/api/congestions/${encodeURIComponent(congestionId)}/resolve`,
         { method: 'PATCH' }
       );
@@ -238,8 +242,8 @@
   async function syncFromRest() {
     try {
       const [vehRes, lightRes] = await Promise.all([
-        fetch(`${cfg.vehicleApiBase}/api/vehicles`),
-        fetch(`${cfg.trafficLightApiBase}/api/traffic-lights`)
+        MVTSAuth.fetch(`${cfg.vehicleApiBase}/api/vehicles`),
+        MVTSAuth.fetch(`${cfg.trafficLightApiBase}/api/traffic-lights`)
       ]);
       const vehData = await vehRes.json();
       const lightData = await lightRes.json();
@@ -562,10 +566,10 @@
             Último cambio: ${l.lastChangedBy}
           </div>
           <div style="display:flex;gap:6px;">
-            <button class="btn btn-success btn-sm" onclick="window.__mvtsCmd('${l.id}','GREEN','MANUAL')">Verde</button>
-            <button class="btn btn-secondary btn-sm" onclick="window.__mvtsCmd('${l.id}','YELLOW','MANUAL')">Amarillo</button>
-            <button class="btn btn-secondary btn-sm" onclick="window.__mvtsCmd('${l.id}','RED','MANUAL')">Rojo</button>
-            <button class="btn btn-primary btn-sm" onclick="window.__mvtsCmd('${l.id}','${l.color}','AUTO')">Modo AUTO</button>
+            <button class="btn btn-success btn-sm" data-cmd="${l.id}|GREEN|MANUAL">Verde</button>
+            <button class="btn btn-secondary btn-sm" data-cmd="${l.id}|YELLOW|MANUAL">Amarillo</button>
+            <button class="btn btn-secondary btn-sm" data-cmd="${l.id}|RED|MANUAL">Rojo</button>
+            <button class="btn btn-primary btn-sm" data-cmd="${l.id}|${l.color}|AUTO">Modo AUTO</button>
           </div>`;
         return;
       }
@@ -612,10 +616,10 @@
           <span>Por: ${l.lastChangedBy}</span>
         </div>
         <div class="light-controls">
-          <button class="ctrl-btn ${l.color === 'GREEN' ? 'active-GREEN' : ''}" onclick="window.__mvtsCmd('${l.id}','GREEN','MANUAL')">VERDE</button>
-          <button class="ctrl-btn ${l.color === 'YELLOW' ? 'active-YELLOW' : ''}" onclick="window.__mvtsCmd('${l.id}','YELLOW','MANUAL')">AMARILLO</button>
-          <button class="ctrl-btn ${l.color === 'RED' ? 'active-RED' : ''}" onclick="window.__mvtsCmd('${l.id}','RED','MANUAL')">ROJO</button>
-          <button class="ctrl-btn ${l.controlMode === 'AUTO' ? 'active-AUTO' : ''}" onclick="window.__mvtsCmd('${l.id}','${l.color}','AUTO')">AUTO</button>
+          <button class="ctrl-btn ${l.color === 'GREEN' ? 'active-GREEN' : ''}" data-cmd="${l.id}|GREEN|MANUAL">VERDE</button>
+          <button class="ctrl-btn ${l.color === 'YELLOW' ? 'active-YELLOW' : ''}" data-cmd="${l.id}|YELLOW|MANUAL">AMARILLO</button>
+          <button class="ctrl-btn ${l.color === 'RED' ? 'active-RED' : ''}" data-cmd="${l.id}|RED|MANUAL">ROJO</button>
+          <button class="ctrl-btn ${l.controlMode === 'AUTO' ? 'active-AUTO' : ''}" data-cmd="${l.id}|${l.color}|AUTO">AUTO</button>
         </div>
       </div>`
       )
@@ -645,10 +649,10 @@
         <div class="congestion-actions">
           ${
             c.trafficLightId
-              ? `<button class="btn btn-success btn-sm" onclick="window.__mvtsCmd('${c.trafficLightId}','GREEN','MANUAL')">🟢 Liberar ${c.trafficLightId}</button>`
+              ? `<button class="btn btn-success btn-sm" data-cmd="${c.trafficLightId}|GREEN|MANUAL">🟢 Liberar ${c.trafficLightId}</button>`
               : ''
           }
-          <button class="btn btn-secondary btn-sm" onclick="window.__mvtsResolve('${c.id}')">✓ Marcar Resuelta</button>
+          <button class="btn btn-secondary btn-sm" data-resolve="${c.id}">✓ Marcar Resuelta</button>
         </div>
       </div>`
       )
@@ -797,8 +801,17 @@
   }
 
   // Exponer helpers para botones inline
-  window.__mvtsCmd = (id, color, mode) => sendTrafficLightCommand(id, color, mode);
-  window.__mvtsResolve = (id) => resolveCongestion(id);
+  // Delegación de eventos: la CSP del sitio no permite manejadores onclick en línea.
+  document.addEventListener('click', (event) => {
+    const target = event.target instanceof Element ? event.target.closest('[data-cmd],[data-resolve]') : null;
+    if (!target) return;
+    if (target.dataset.cmd) {
+      const [id, color, mode] = target.dataset.cmd.split('|');
+      sendTrafficLightCommand(id, color, mode);
+    } else if (target.dataset.resolve) {
+      resolveCongestion(target.dataset.resolve);
+    }
+  });
 
   // Tabs de Flota / Entregas
   document.querySelectorAll('.tab-btn').forEach((btn) => {
@@ -812,5 +825,5 @@
 
   document.getElementById('btn-refresh-rest').addEventListener('click', syncFromRest);
 
-  connectWebSocket();
+  MVTSAuth.ready.then(connectWebSocket);
 })();

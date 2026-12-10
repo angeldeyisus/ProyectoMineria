@@ -5,7 +5,9 @@ import {
   CONTROLLER_IDENTITIES,
   MvtsIdentity,
   SERVICE_IDENTITIES,
-  VEHICLE_IDENTITIES
+  VEHICLE_IDENTITIES,
+  WEB_SERVER_IDENTITIES,
+  WebServerIdentity
 } from './SecurityPolicy';
 
 export interface MvtsSecurityConfig {
@@ -37,7 +39,7 @@ export function loadSecurityConfig(env: NodeJS.ProcessEnv = process.env): MvtsSe
   };
 }
 
-export function identityPaths(config: MvtsSecurityConfig, identity: MvtsIdentity): {
+export function identityPaths(config: MvtsSecurityConfig, identity: MvtsIdentity | WebServerIdentity): {
   readonly certPath: string;
   readonly keyPath: string;
 } {
@@ -47,7 +49,7 @@ export function identityPaths(config: MvtsSecurityConfig, identity: MvtsIdentity
   };
 }
 
-export function readIdentityMaterials(config: MvtsSecurityConfig, identity: MvtsIdentity): IdentityMaterials {
+export function readIdentityMaterials(config: MvtsSecurityConfig, identity: MvtsIdentity | WebServerIdentity): IdentityMaterials {
   const { certPath, keyPath } = identityPaths(config, identity);
   const ca = fs.readFileSync(config.caCertPath);
   const cert = fs.readFileSync(certPath);
@@ -77,7 +79,7 @@ export function assertSecurityPreflight(config: MvtsSecurityConfig): void {
   const missing = [
     config.caCertPath,
     config.webSessionKeyPath,
-    ...[...SERVICE_IDENTITIES, ...VEHICLE_IDENTITIES, ...CONTROLLER_IDENTITIES]
+    ...[...SERVICE_IDENTITIES, ...VEHICLE_IDENTITIES, ...CONTROLLER_IDENTITIES, ...WEB_SERVER_IDENTITIES]
       .flatMap((identity) => {
         const { certPath, keyPath } = identityPaths(config, identity);
         return [certPath, keyPath];
@@ -92,7 +94,7 @@ export function assertSecurityPreflight(config: MvtsSecurityConfig): void {
   if (fs.readFileSync(config.webSessionKeyPath).length < 32) {
     throw new Error('La llave de sesiones web debe tener al menos 32 bytes');
   }
-  for (const identity of [...SERVICE_IDENTITIES, ...VEHICLE_IDENTITIES, ...CONTROLLER_IDENTITIES]) {
+  for (const identity of [...SERVICE_IDENTITIES, ...VEHICLE_IDENTITIES, ...CONTROLLER_IDENTITIES, ...WEB_SERVER_IDENTITIES]) {
     readIdentityMaterials(config, identity);
   }
 }

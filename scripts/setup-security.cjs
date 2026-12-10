@@ -16,7 +16,8 @@ const openssl = process.env.OPENSSL_BIN ||
 const identities = [
   'mqtt-broker', 'vehicle-manager', 'traffic-light-manager', 'congestion-engine',
   'report-generator', 'CAM-01', 'CAM-02', 'CAM-03', 'CAM-04', 'CAM-05',
-  'CAM-06', 'SEM-01', 'SEM-02', 'SEM-03', 'SEM-04', 'SEM-05'
+  'CAM-06', 'SEM-01', 'SEM-02', 'SEM-03', 'SEM-04', 'SEM-05',
+  'web-operator', 'web-manager'
 ];
 const dnsNames = (process.env.MVTS_CERT_DNS || '').split(',').map((name) => name.trim()).filter(Boolean);
 const ipAddresses = (process.env.MVTS_CERT_IPS || '').split(',').map((ip) => ip.trim()).filter(Boolean);

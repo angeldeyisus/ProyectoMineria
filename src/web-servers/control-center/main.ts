@@ -1,52 +1,29 @@
-import http from 'node:http';
 import path from 'node:path';
-import express from 'express';
-import { loadServiceConfig } from '../../shared/config/ServiceConfig';
-import { ConsoleLogger } from '../../shared/infrastructure/logging/ConsoleLogger';
+import { loadWebAppContext, RunningWebServer, startStaticWebApp } from '../shared/StaticWebApp';
 
-export interface RunningWebServer {
-  stop(): Promise<void>;
-}
+export type { RunningWebServer };
 
 /**
- * Nodo de despliegue: Centro de Control (PC Operador) - Navegador Web / Dashboard en vivo.
+ * Nodo de despliegue: Centro de Control (PC Operador) - Navegador Web / Dashboard en vivo
  */
 export async function startControlCenterWebServer(port?: number): Promise<RunningWebServer> {
-  const config = loadServiceConfig();
-  const listenPort = port ?? config.webApps.controlCenterPort;
-  const logger = new ConsoleLogger('Web-Centro-Control');
-  const staticDir = path.resolve(__dirname, '../../../web/control-center');
-
-  const app = express();
-
-  app.get('/config.js', (_req, res) => {
-    const clientConfig = {
-      vehicleApiBase: `http://localhost:${config.vehicleManager.httpPort}`,
-      trafficLightApiBase: `http://localhost:${config.trafficLightManager.httpPort}`,
-      congestionApiBase: `http://localhost:${config.congestionEngine.httpWsPort}`,
-      congestionWsUrl: `ws://localhost:${config.congestionEngine.httpWsPort}/ws`,
-      reportApiBase: `http://localhost:${config.reportGenerator.httpPort}`,
-      managerialViewerUrl: `http://localhost:${config.webApps.managerialViewerPort}`
-    };
-    res.type('application/javascript').send(`window.MVTS_CONFIG = ${JSON.stringify(clientConfig)};`);
-  });
-
-  app.use(express.static(staticDir));
-
-  const server = http.createServer(app);
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(listenPort, '0.0.0.0', () => {
-      logger.info(`Centro de Control (PC Operador) disponible en http://localhost:${listenPort}`);
-      resolve();
-    });
-  });
-
-  return {
-    stop: async () => {
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-    }
-  };
+  const { config, web } = loadWebAppContext();
+  return startStaticWebApp({
+    name: 'Web-Centro-Control',
+    description: 'Centro de Control (PC Operador) - Navegador Web / Dashboard en vivo',
+    identity: 'web-operator',
+    role: 'operator',
+    staticDir: path.resolve(__dirname, '../../../web/control-center'),
+    port: port ?? config.webApps.controlCenterPort,
+    config,
+    buildClientConfig: (ctx) => ({
+    vehicleApiBase: ctx.http(ctx.config.vehicleManager.httpPort),
+    trafficLightApiBase: ctx.http(ctx.config.trafficLightManager.httpPort),
+    congestionApiBase: ctx.http(ctx.config.congestionEngine.httpWsPort),
+    congestionWsUrl: ctx.ws(ctx.config.congestionEngine.httpWsPort, '/ws'),
+    managerialViewerUrl: ctx.http(ctx.config.webApps.managerialViewerPort)
+  })
+  }, web);
 }
 
 if (require.main === module) {
@@ -60,7 +37,7 @@ if (require.main === module) {
       process.on('SIGTERM', shutdown);
     })
     .catch((err) => {
-      console.error('Error iniciando Centro de Control Web:', err);
+      console.error('Error iniciando Web-Centro-Control:', err);
       process.exit(1);
     });
 }

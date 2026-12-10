@@ -1,7 +1,6 @@
-import http from 'node:http';
-import cors from 'cors';
 import express from 'express';
 import { loadServiceConfig, MvtsServiceConfig } from '../../shared/config/ServiceConfig';
+import { WebSecurity } from '../../shared/security/WebSecurity';
 import { ConsoleLogger } from '../../shared/infrastructure/logging/ConsoleLogger';
 import { MqttAdapter } from '../../shared/infrastructure/messaging/MqttAdapter';
 import { openMvtsDatabase } from '../../shared/infrastructure/persistence/SqliteConnection';
@@ -65,11 +64,13 @@ export async function startTrafficLightManagerService(
   await grpcServer.start(config.trafficLightManager.grpcHost, config.trafficLightManager.grpcPort);
 
   const app = express();
-  app.use(cors());
-  app.use(express.json());
+  const web = new WebSecurity(config);
+  app.use(web.corsMiddleware());
+  app.use(express.json({ limit: '16kb' }));
+  app.use('/api', web.requireFeature((req) => (req.method === 'GET' ? 'view-map' : 'control-lights')));
   app.use(createTrafficLightHttpRouter(controlService));
 
-  const httpServer = http.createServer(app);
+  const httpServer = web.createServer(app, 'traffic-light-manager');
   await new Promise<void>((resolve, reject) => {
     httpServer.once('error', reject);
     httpServer.listen(config.trafficLightManager.httpPort, '0.0.0.0', () => {

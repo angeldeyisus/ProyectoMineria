@@ -1,48 +1,26 @@
-import http from 'node:http';
 import path from 'node:path';
-import express from 'express';
-import { loadServiceConfig } from '../../shared/config/ServiceConfig';
-import { ConsoleLogger } from '../../shared/infrastructure/logging/ConsoleLogger';
+import { loadWebAppContext, RunningWebServer, startStaticWebApp } from '../shared/StaticWebApp';
 
-export interface RunningWebServer {
-  stop(): Promise<void>;
-}
+export type { RunningWebServer };
 
 /**
- * Nodo de despliegue: Dispositivo Gerencial - Navegador Web / Visor de Reportes.
+ * Nodo de despliegue: Dispositivo Gerencial - Navegador Web / Visor de Reportes
  */
 export async function startManagerialViewerWebServer(port?: number): Promise<RunningWebServer> {
-  const config = loadServiceConfig();
-  const listenPort = port ?? config.webApps.managerialViewerPort;
-  const logger = new ConsoleLogger('Web-Visor-Gerencial');
-  const staticDir = path.resolve(__dirname, '../../../web/managerial-viewer');
-
-  const app = express();
-
-  app.get('/config.js', (_req, res) => {
-    const clientConfig = {
-      reportApiBase: `http://localhost:${config.reportGenerator.httpPort}`,
-      controlCenterUrl: `http://localhost:${config.webApps.controlCenterPort}`
-    };
-    res.type('application/javascript').send(`window.MVTS_CONFIG = ${JSON.stringify(clientConfig)};`);
-  });
-
-  app.use(express.static(staticDir));
-
-  const server = http.createServer(app);
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(listenPort, '0.0.0.0', () => {
-      logger.info(`Visor Gerencial de Reportes disponible en http://localhost:${listenPort}`);
-      resolve();
-    });
-  });
-
-  return {
-    stop: async () => {
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-    }
-  };
+  const { config, web } = loadWebAppContext();
+  return startStaticWebApp({
+    name: 'Web-Visor-Gerencial',
+    description: 'Dispositivo Gerencial - Navegador Web / Visor de Reportes',
+    identity: 'web-manager',
+    role: 'manager',
+    staticDir: path.resolve(__dirname, '../../../web/managerial-viewer'),
+    port: port ?? config.webApps.managerialViewerPort,
+    config,
+    buildClientConfig: (ctx) => ({
+    reportApiBase: ctx.http(ctx.config.reportGenerator.httpPort),
+    controlCenterUrl: ctx.http(ctx.config.webApps.controlCenterPort)
+  })
+  }, web);
 }
 
 if (require.main === module) {
@@ -56,7 +34,7 @@ if (require.main === module) {
       process.on('SIGTERM', shutdown);
     })
     .catch((err) => {
-      console.error('Error iniciando Visor Gerencial Web:', err);
+      console.error('Error iniciando Web-Visor-Gerencial:', err);
       process.exit(1);
     });
 }
