@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { serializeTcpFrame, TcpFrame, TcpFrameDecoder } from '../../src/shared/protocols/TcpProtocol';
+import {
+  MAX_TCP_FRAME_BYTES,
+  serializeTcpFrame, TcpFrame, TcpFrameDecoder,
+  validCommandAck, validSetState, validStateReport
+} from '../../src/shared/protocols/TcpProtocol';
 
 describe('TcpProtocol & TcpFrameDecoder', () => {
   it('ensambla correctamente una trama TCP fragmentada en múltiples chunks', () => {
@@ -54,5 +58,22 @@ describe('TcpProtocol & TcpFrameDecoder', () => {
   it('lanza error cuando la trama carece de campos obligatorios', () => {
     const decoder = new TcpFrameDecoder();
     expect(() => decoder.push('{"foo":"bar"}\n')).toThrow(/Trama TCP inválida/);
+  });
+
+  it('rechaza tramas gigantes y secuencias con tipo incorrecto', () => {
+    const decoder = new TcpFrameDecoder();
+    expect(() => decoder.push('x'.repeat(MAX_TCP_FRAME_BYTES * 2 + 1))).toThrow(/demasiado grande/);
+    expect(() => new TcpFrameDecoder().push(JSON.stringify({
+      type: 'HELLO', controllerId: 'SEM-02', seq: -1, timestamp: new Date().toISOString(), payload: {}
+    }) + '\n')).toThrow(/Trama TCP inválida/);
+  });
+
+  it('rechaza payloads de sensores y confirmaciones con valores inválidos', () => {
+    expect(validStateReport({ color: 'PURPLE', controlMode: 'AUTO', queuedVehiclesSensor: 0, reason: 'Ciclo' })).toBe(false);
+    expect(validStateReport({ color: 'RED', controlMode: 'AUTO', queuedVehiclesSensor: -1, reason: 'Ciclo' })).toBe(false);
+    expect(validSetState({ commandId: 'x', targetColor: 'RED', controlMode: 'MANUAL', requestedBy: 'op',
+      reason: 'x\ninjection' })).toBe(false);
+    expect(validCommandAck({ commandId: 'x', accepted: 'true', currentColor: 'GREEN',
+      controlMode: 'AUTO', message: 'ok' })).toBe(false);
   });
 });

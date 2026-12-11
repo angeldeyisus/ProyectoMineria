@@ -2,6 +2,7 @@ import { loadServiceConfig } from '../../shared/config/ServiceConfig';
 import { TrafficLightColor } from '../../shared/domain/entities/TrafficLight';
 import { MINE_NODES } from '../../shared/domain/value-objects/MineTopology';
 import { ConsoleLogger } from '../../shared/infrastructure/logging/ConsoleLogger';
+import { MvtsSecurityConfig } from '../../shared/security/SecurityConfig';
 import { TrafficLightCycleConfig, TrafficLightFirmware } from './TrafficLightFirmware';
 
 export interface RunningLightControllers {
@@ -21,9 +22,10 @@ export function startTrafficLightControllers(options?: {
   tcpHost?: string;
   tcpPort?: number;
   onlyId?: string;
+  security?: MvtsSecurityConfig;
 }): RunningLightControllers {
   const config = loadServiceConfig();
-  const host = options?.tcpHost ?? '127.0.0.1';
+  const host = options?.tcpHost ?? process.env.MVTS_LIGHT_TCP_HOST ?? '127.0.0.1';
   const port = options?.tcpPort ?? config.trafficLightManager.tcpPort;
   const logger = new ConsoleLogger('Controladores-Semaforos');
 
@@ -40,14 +42,14 @@ export function startTrafficLightControllers(options?: {
       redDurationMs: 12_000,
       initialColor: fallbackColor
     };
-    const fw = new TrafficLightFirmware(id, node, host, port, profile, logger);
+    const fw = new TrafficLightFirmware(id, node, host, port, profile, logger, options?.security ?? config.security);
     fw.start();
     return fw;
   });
 
   logger.info(`Iniciados ${controllers.length} controladores de semáforo por TCP`, {
     ids: intersections.map((i) => i.trafficLightId),
-    target: `tcp://${host}:${port}`
+    target: `${(options?.security ?? config.security)?.mode === 'secure' ? 'tls' : 'tcp'}://${host}:${port}`
   });
 
   return {

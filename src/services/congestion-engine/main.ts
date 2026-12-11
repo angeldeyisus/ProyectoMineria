@@ -162,7 +162,7 @@ export async function startCongestionEngineService(
     httpServer.once('error', reject);
     httpServer.listen(config.congestionEngine.httpWsPort, '0.0.0.0', () => {
       logger.info(
-        `Motor de Congestiones (REST + WebSocket /ws) escuchando en http://0.0.0.0:${config.congestionEngine.httpWsPort}`
+        `Motor de Congestiones (REST + WebSocket /ws) escuchando en ${web.scheme}://0.0.0.0:${config.congestionEngine.httpWsPort}`
       );
       resolve();
     });

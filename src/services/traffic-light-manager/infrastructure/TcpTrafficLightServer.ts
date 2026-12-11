@@ -1,17 +1,23 @@
 import crypto from 'node:crypto';
 import net, { Server, Socket } from 'node:net';
+import tls from 'node:tls';
 import { TrafficLightColor, TrafficLightControlMode } from '../../../shared/domain/entities/TrafficLight';
 import { ILogger } from '../../../shared/domain/ports/ILogger';
 import {
-  CommandAckPayload,
   HelloPayload,
   serializeTcpFrame,
   SetModePayload,
   SetStatePayload,
   StateReportPayload,
   TcpFrame,
-  TcpFrameDecoder
+  TcpFrameDecoder,
+  validCommandAck,
+  validHello,
+  validStateReport
 } from '../../../shared/protocols/TcpProtocol';
+import { loadSecurityConfig, MvtsSecurityConfig, readIdentityMaterials } from '../../../shared/security/SecurityConfig';
+import { mayConnectController } from '../../../shared/security/SecurityPolicy';
+import { getVerifiedPeerIdentity } from '../../../shared/security/TlsPeerIdentity';
 import {
   ActuatorCommandResult,
   ITrafficLightActuatorGateway
@@ -28,10 +34,12 @@ interface PendingCommand {
   timer: NodeJS.Timeout;
   fallbackColor: TrafficLightColor;
   fallbackMode: TrafficLightControlMode;
+  socket: Socket;
+  controllerId: string;
 }
 
 /**
- * Servidor de Sockets TCP puros (node:net) para controladores de semáforo de campo.
+ * Servidor de sockets TCP para controladores de semáforo de campo (mTLS en modo seguro).
  * Implementa ITrafficLightActuatorGateway (DIP) respetando el protocolo bidireccional
  * delimitado por tramas NDJSON con handshake, keepalive y correlación de ACKs.
  */
@@ -41,17 +49,36 @@ export class TcpTrafficLightServer implements ITrafficLightActuatorGateway {
   private readonly pendingCommands = new Map<string, PendingCommand>();
   private seqCounter = 0;
 
-  constructor(private readonly logger: ILogger) {}
+  constructor(
+    private readonly logger: ILogger,
+    private readonly security: MvtsSecurityConfig = loadSecurityConfig()
+  ) {}
 
   public async start(port: number, callbacks: TcpTrafficLightCallbacks): Promise<void> {
-    this.server = net.createServer((socket) => {
-      this.handleConnection(socket, callbacks);
-    });
+    if (this.security.mode === 'secure') {
+      const materials = readIdentityMaterials(this.security, 'traffic-light-manager');
+      const server = tls.createServer({
+        key: materials.key, cert: materials.cert, ca: materials.ca,
+        requestCert: true, rejectUnauthorized: true, minVersion: 'TLSv1.2'
+      });
+      server.on('secureConnection', (socket) => {
+        const peer = getVerifiedPeerIdentity(socket);
+        if (!peer || !mayConnectController(peer, peer)) {
+          socket.destroy();
+          return;
+        }
+        this.handleConnection(socket, callbacks, peer);
+      });
+      server.on('tlsClientError', (err) => this.logger.warn('Controlador TLS rechazado', { error: err.message }));
+      this.server = server;
+    } else {
+      this.server = net.createServer((socket) => this.handleConnection(socket, callbacks, null));
+    }
 
     await new Promise<void>((resolve, reject) => {
       this.server!.once('error', reject);
       this.server!.listen(port, '0.0.0.0', () => {
-        this.logger.info(`Servidor TCP de Semáforos escuchando en tcp://0.0.0.0:${port}`);
+        this.logger.info(`Servidor de Semáforos escuchando en ${this.security.mode === 'secure' ? 'tls' : 'tcp'}://0.0.0.0:${port}`);
         resolve();
       });
     });
@@ -135,6 +162,7 @@ export class TcpTrafficLightServer implements ITrafficLightActuatorGateway {
   public async stop(): Promise<void> {
     for (const pending of this.pendingCommands.values()) {
       clearTimeout(pending.timer);
+      pending.resolve(this.failedAck(pending, 'Servidor TCP detenido'));
     }
     this.pendingCommands.clear();
 
@@ -172,18 +200,30 @@ export class TcpTrafficLightServer implements ITrafficLightActuatorGateway {
         resolve,
         timer,
         fallbackColor,
-        fallbackMode
+        fallbackMode,
+        socket,
+        controllerId: frame.controllerId
       });
 
       socket.write(serializeTcpFrame(frame));
     });
   }
 
-  private handleConnection(socket: Socket, callbacks: TcpTrafficLightCallbacks): void {
+  private failedAck(pending: PendingCommand, message: string): ActuatorCommandResult {
+    return {
+      delivered: true, acknowledged: false,
+      currentColor: pending.fallbackColor, controlMode: pending.fallbackMode, message
+    };
+  }
+
+  private handleConnection(socket: Socket, callbacks: TcpTrafficLightCallbacks, verifiedIdentity: string | null): void {
     const decoder = new TcpFrameDecoder();
     let registeredControllerId: string | null = null;
+    let lastSeq = -1;
+    const registrationTimer = setTimeout(() => socket.destroy(), 5000);
 
     socket.setNoDelay(true);
+    socket.setTimeout(40_000, () => socket.destroy());
 
     socket.on('data', (chunk) => {
       let frames: TcpFrame[];
@@ -193,11 +233,26 @@ export class TcpTrafficLightServer implements ITrafficLightActuatorGateway {
         this.logger.warn('Trama TCP malformada descartada', {
           error: err instanceof Error ? err.message : String(err)
         });
+        socket.destroy();
         return;
       }
 
       for (const frame of frames) {
+        if (frame.seq <= lastSeq ||
+          (registeredControllerId !== null && frame.controllerId !== registeredControllerId) ||
+          (registeredControllerId === null && frame.type !== 'HELLO')) {
+          socket.destroy();
+          return;
+        }
+        lastSeq = frame.seq;
         if (frame.type === 'HELLO') {
+          if (registeredControllerId !== null || !validHello(frame.payload) ||
+            (verifiedIdentity !== null && !mayConnectController(verifiedIdentity, frame.controllerId)) ||
+            this.isControllerConnected(frame.controllerId)) {
+            socket.destroy();
+            return;
+          }
+          clearTimeout(registrationTimer);
           registeredControllerId = frame.controllerId;
           this.connections.set(frame.controllerId, socket);
           socket.write(
@@ -209,9 +264,18 @@ export class TcpTrafficLightServer implements ITrafficLightActuatorGateway {
               payload: { accepted: true, server: 'MVTS-Gestor-Semaforos' }
             })
           );
-          void callbacks.onHello(frame.controllerId, frame.payload as unknown as HelloPayload);
+          void callbacks.onHello(frame.controllerId, frame.payload).catch((err: unknown) => {
+            this.logger.warn('Error registrando controlador', { error: String(err) });
+            socket.destroy();
+          });
         } else if (frame.type === 'STATE_REPORT') {
-          void callbacks.onStateReport(frame.controllerId, frame.payload as unknown as StateReportPayload);
+          if (!validStateReport(frame.payload)) {
+            socket.destroy();
+            return;
+          }
+          void callbacks.onStateReport(frame.controllerId, frame.payload).catch((err: unknown) => {
+            this.logger.warn('Error procesando reporte de semáforo', { error: String(err) });
+          });
         } else if (frame.type === 'HEARTBEAT') {
           socket.write(
             serializeTcpFrame({
@@ -223,9 +287,17 @@ export class TcpTrafficLightServer implements ITrafficLightActuatorGateway {
             })
           );
         } else if (frame.type === 'COMMAND_ACK') {
-          const ack = frame.payload as unknown as CommandAckPayload;
+          if (!validCommandAck(frame.payload)) {
+            socket.destroy();
+            return;
+          }
+          const ack = frame.payload;
           const pending = this.pendingCommands.get(ack.commandId);
           if (pending) {
+            if (pending.socket !== socket || pending.controllerId !== frame.controllerId) {
+              socket.destroy();
+              return;
+            }
             clearTimeout(pending.timer);
             this.pendingCommands.delete(ack.commandId);
             pending.resolve({
@@ -236,14 +308,27 @@ export class TcpTrafficLightServer implements ITrafficLightActuatorGateway {
               message: ack.message
             });
           }
+        } else {
+          socket.destroy();
+          return;
         }
       }
     });
 
     const cleanup = (): void => {
+      clearTimeout(registrationTimer);
+      for (const [id, pending] of this.pendingCommands) {
+        if (pending.socket === socket) {
+          clearTimeout(pending.timer);
+          this.pendingCommands.delete(id);
+          pending.resolve(this.failedAck(pending, 'Conexión del controlador cerrada sin ACK'));
+        }
+      }
       if (registeredControllerId && this.connections.get(registeredControllerId) === socket) {
         this.connections.delete(registeredControllerId);
-        void callbacks.onDisconnect(registeredControllerId);
+        void callbacks.onDisconnect(registeredControllerId).catch((err: unknown) => {
+          this.logger.warn('Error registrando desconexión de controlador', { error: String(err) });
+        });
       }
     };
 

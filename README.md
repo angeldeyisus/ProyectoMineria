@@ -15,15 +15,35 @@ Implementado en **TypeScript + Node.js**, aplicando los 5 principios **S.O.L.I.D
 npm install
 npm run build
 npm test
+npm run security:setup
+```
+
+Para iniciar **en modo seguro**, define `MVTS_SECURITY_MODE=secure`,
+`MVTS_OPERATOR_PASSWORD` y `MVTS_MANAGER_PASSWORD` (distintas y con al menos
+12 caracteres) en tu entorno; después ejecuta `npm run start:all`.
+En PowerShell:
+
+```powershell
+$env:MVTS_SECURITY_MODE='secure'
+$env:MVTS_OPERATOR_PASSWORD=Read-Host 'Clave del operador'
+$env:MVTS_MANAGER_PASSWORD=Read-Host 'Clave de gerencia'
 npm run start:all
 ```
 
 Una vez iniciado:
-- **Centro de Control (PC Operador)**: http://localhost:4100
-- **Dispositivo Gerencial (Visor de Reportes)**: http://localhost:4200
+- **Centro de Control (PC Operador)**: https://localhost:4100
+- **Dispositivo Gerencial (Visor de Reportes)**: https://localhost:4200
+
+Los certificados son de desarrollo y están firmados por una CA local: confía
+**solo** en `certs/ca.crt` para esta demostración (nunca subas llaves a Git).
+Para ejecutar el prototipo anterior sin cifrado, se requiere consentimiento
+explícito: `MVTS_ALLOW_INSECURE_DEMO=1 npm run start:all` (solo red confiable).
+Consulta [seguridad y limitaciones](docs/SEGURIDAD_IMPLEMENTADA.md) y
+[manual de ejecución](docs/MANUAL_DE_EJECUCION.md).
 
 ## Documentación Entregable
 
 - [Arquitectura, S.O.L.I.D. y Justificación de Estrategias de Comunicación](docs/ARQUITECTURA_Y_COMUNICACION.md)
 - [Manual de Instalación, Ejecución y Demostración](docs/MANUAL_DE_EJECUCION.md)
 - [Contrato gRPC Protocol Buffers](proto/mvts.proto)
+- [Seguridad implementada y verificación](docs/SEGURIDAD_IMPLEMENTADA.md)

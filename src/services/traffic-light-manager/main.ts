@@ -42,7 +42,7 @@ export async function startTrafficLightManagerService(
   );
   await mqttAdapter.connect();
 
-  const tcpServer = new TcpTrafficLightServer(logger);
+  const tcpServer = new TcpTrafficLightServer(logger, config.security);
   const controlService = new TrafficLightControlService(
     lightRepo,
     lightRepo,
@@ -81,7 +81,7 @@ export async function startTrafficLightManagerService(
   await new Promise<void>((resolve, reject) => {
     httpServer.once('error', reject);
     httpServer.listen(config.trafficLightManager.httpPort, '0.0.0.0', () => {
-      logger.info(`API REST Gestor de Semáforos escuchando en http://0.0.0.0:${config.trafficLightManager.httpPort}`);
+      logger.info(`API REST Gestor de Semáforos escuchando en ${web.scheme}://0.0.0.0:${config.trafficLightManager.httpPort}`);
       resolve();
     });
   });

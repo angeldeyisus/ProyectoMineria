@@ -38,11 +38,13 @@ export function openMvtsDatabase(dbPath: string, options?: { seedHistory?: boole
   const { DatabaseSync } = getNodeSqlite();
   const db = new DatabaseSync(dbPath);
 
+  // Debe establecerse antes de solicitar WAL: varios procesos pueden abrir
+  // la base al mismo tiempo y journal_mode también necesita un lock de escritura.
+  db.exec('PRAGMA busy_timeout = 8000;');
   if (dbPath !== ':memory:') {
     db.exec('PRAGMA journal_mode = WAL;');
     db.exec('PRAGMA synchronous = NORMAL;');
   }
-  db.exec('PRAGMA busy_timeout = 8000;');
   db.exec('PRAGMA foreign_keys = ON;');
 
   initializeSchema(db);

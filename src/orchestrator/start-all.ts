@@ -3,6 +3,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { loadServiceConfig } from '../shared/config/ServiceConfig';
 import { assertSecurityPreflight, loadSecurityConfig } from '../shared/security/SecurityConfig';
+import { loadWebCredentials } from '../shared/security/WebAuth';
 
 interface NodeLaunchSpec {
   readonly name: string;
@@ -49,12 +50,8 @@ async function main(): Promise<void> {
     console.warn('[MVTS] MODO DEMO INSEGURO: no usar en redes no confiables.');
   } else {
     assertSecurityPreflight(security);
-    if (process.env.MVTS_SECURE_CHANNELS_READY !== '1') {
-      throw new Error(
-        'Certificados preparados, pero los adaptadores de MQTT, TCP, gRPC y web aún requieren ' +
-        'integración y auditoría de seguridad. No se iniciarán canales inseguros como "secure".'
-      );
-    }
+    loadWebCredentials();
+    console.log('[MVTS] MODO SEGURO: mTLS (MQTT/TCP/gRPC), HTTPS/WSS y control de roles.');
   }
   const config = loadServiceConfig();
   const rootDir = path.resolve(__dirname, '../..');
@@ -98,6 +95,11 @@ async function main(): Promise<void> {
 
   process.on('SIGINT', shutdownAll);
   process.on('SIGTERM', shutdownAll);
+  process.on('exit', () => {
+    for (const child of children) {
+      if (!child.killed) child.kill();
+    }
+  });
 
   console.log('=========================================================================');
   console.log('  MVTS - Map View Traffic System (Sistema Distribuido Minero)');
@@ -112,7 +114,8 @@ async function main(): Promise<void> {
   });
   await waitForTcpPort(config.mqtt.port);
 
-  // Fase 2: Los 4 microservicios de lógica del Servidor Central MVTS en paralelo
+  // Fase 2: arrancar uno por uno. Todos inicializan el mismo SQLite y el
+  // PRAGMA journal_mode/semillas requieren acceso exclusivo al abrir.
   const backendSpecs: NodeLaunchSpec[] = [
     {
       name: 'Gestor-Vehiculos',
@@ -122,7 +125,7 @@ async function main(): Promise<void> {
     {
       name: 'Gestor-Semaforos',
       entryScript: 'src/services/traffic-light-manager/main.ts',
-      waitForPort: config.trafficLightManager.tcpPort
+      waitForPort: config.trafficLightManager.httpPort
     },
     {
       name: 'Motor-Congestiones',
@@ -135,8 +138,10 @@ async function main(): Promise<void> {
       waitForPort: config.reportGenerator.httpPort
     }
   ];
-  for (const spec of backendSpecs) spawnNode(spec);
-  await Promise.all(backendSpecs.map((s) => waitForTcpPort(s.waitForPort!)));
+  for (const spec of backendSpecs) {
+    spawnNode(spec);
+    await waitForTcpPort(spec.waitForPort!);
+  }
 
   // Fase 3: Simuladores de campo + Servidores web (Centro de Control y Visor Gerencial)
   const edgeSpecs: NodeLaunchSpec[] = [
@@ -164,13 +169,13 @@ async function main(): Promise<void> {
 
   console.log('\n=========================================================================');
   console.log('  SISTEMA MVTS OPERATIVO (9 PROCESOS DISTRIBUIDOS ACTIVOS)');
-  console.log(`  • Centro de Control (PC Operador): http://localhost:${config.webApps.controlCenterPort}`);
-  console.log(`  • Dispositivo Gerencial (Reportes): http://localhost:${config.webApps.managerialViewerPort}`);
-  console.log(`  • Broker MQTT (Pub/Sub):            tcp://localhost:${config.mqtt.port}`);
-  console.log(`  • Controladores Semáforo (TCP):     tcp://localhost:${config.trafficLightManager.tcpPort}`);
+  console.log(`  • Centro de Control (PC Operador): ${security.mode === 'secure' ? 'https' : 'http'}://localhost:${config.webApps.controlCenterPort}`);
+  console.log(`  • Dispositivo Gerencial (Reportes): ${security.mode === 'secure' ? 'https' : 'http'}://localhost:${config.webApps.managerialViewerPort}`);
+  console.log(`  • Broker MQTT (Pub/Sub):            ${security.mode === 'secure' ? 'mqtts' : 'mqtt'}://localhost:${config.mqtt.port}`);
+  console.log(`  • Controladores Semáforo (TCP):     ${security.mode === 'secure' ? 'tls' : 'tcp'}://localhost:${config.trafficLightManager.tcpPort}`);
   console.log(`  • Gestor Vehículos (REST / gRPC):   :${config.vehicleManager.httpPort} / :${config.vehicleManager.grpcPort}`);
   console.log(`  • Gestor Semáforos (REST / gRPC):   :${config.trafficLightManager.httpPort} / :${config.trafficLightManager.grpcPort}`);
-  console.log(`  • Motor Congestiones (REST + WS):   :${config.congestionEngine.httpWsPort} (ws://.../ws)`);
+  console.log(`  • Motor Congestiones (REST + WS):   :${config.congestionEngine.httpWsPort} (${security.mode === 'secure' ? 'wss' : 'ws'}://.../ws)`);
   console.log(`  • Generador Reportes (REST):        :${config.reportGenerator.httpPort}`);
   console.log('  Presiona Ctrl+C para detener todos los nodos.');
   console.log('=========================================================================\n');

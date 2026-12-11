@@ -125,4 +125,37 @@ describe('TrafficLightControlService (SRP + DIP)', () => {
       })
     ).rejects.toThrow(/Color de semáforo inválido/);
   });
+
+  it('no registra cambios físicos si el controlador está desconectado o niega el ACK', async () => {
+    const original: TrafficLight = {
+      id: 'SEM-02', name: 'Intersección Central', zone: 'Intersección Central',
+      nodeId: 'N_INT_CENTRAL', coordinates: mapXYToCoordinates(505, 325),
+      color: 'RED', controlMode: 'AUTO', connected: false, queuedVehiclesSensor: 0,
+      lastChangedBy: 'AUTO', lastChangeReason: 'Ciclo', updatedAt: new Date().toISOString()
+    };
+    const repo = new InMemoryLightRepo([original]);
+    let connected = false;
+    const gateway: ITrafficLightActuatorGateway = {
+      isControllerConnected: () => connected,
+      sendSetStateCommand: async () => ({
+        delivered: true, acknowledged: false, currentColor: 'RED',
+        controlMode: 'AUTO', message: 'Sin confirmación'
+      }),
+      sendSetModeCommand: async () => ({
+        delivered: true, acknowledged: false, currentColor: 'RED',
+        controlMode: 'AUTO', message: 'Sin confirmación'
+      })
+    };
+    const service = new TrafficLightControlService(repo, repo, gateway, { publish: async () => {} }, noopLogger);
+    const input = {
+      trafficLightId: 'SEM-02', targetColor: 'GREEN', controlMode: 'MANUAL',
+      requestedBy: 'operador', reason: 'Despeje', sourceProtocol: 'REST' as const
+    };
+    await expect(service.changeLightState(input)).rejects.toThrow(/desconectado/);
+    connected = true;
+    await expect(service.changeLightState(input)).rejects.toThrow(/No se confirmó/);
+    await expect(service.setControlMode('SEM-02', 'MANUAL', 'operador', 'Modo')).rejects.toThrow(/No se confirmó/);
+    expect(repo.findById('SEM-02')).toEqual(original);
+    expect(repo.history).toHaveLength(0);
+  });
 });

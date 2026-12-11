@@ -85,7 +85,7 @@ export async function startReportGeneratorService(
   await new Promise<void>((resolve, reject) => {
     httpServer.once('error', reject);
     httpServer.listen(config.reportGenerator.httpPort, '0.0.0.0', () => {
-      logger.info(`API REST Generador de Reportes escuchando en http://0.0.0.0:${config.reportGenerator.httpPort}`);
+      logger.info(`API REST Generador de Reportes escuchando en ${web.scheme}://0.0.0.0:${config.reportGenerator.httpPort}`);
       resolve();
     });
   });

@@ -188,8 +188,11 @@ export class TrafficLightControlService {
         `Controlador ${existing.id}`,
         `SET_STATE ${input.targetColor} (${mode}) → ${ack.acknowledged ? 'ACK OK' : 'SIN ACK'}`
       );
+      if (!deliveredOverTcp || ack.currentColor !== input.targetColor || ack.controlMode !== mode) {
+        throw new Error(`No se confirmó el cambio físico del semáforo ${existing.id}: ${message}`);
+      }
     } else {
-      message = `Semáforo ${existing.id} actualizado en BD a ${input.targetColor} (controlador de campo desconectado)`;
+      throw new Error(`Controlador de ${existing.id} desconectado: no se cambió el estado en BD`);
     }
 
     const now = new Date().toISOString();
@@ -254,15 +257,19 @@ export class TrafficLightControlService {
       throw new Error(`Semáforo no encontrado: ${trafficLightId}`);
     }
 
-    if (this.actuatorGateway.isControllerConnected(existing.id)) {
-      await this.actuatorGateway.sendSetModeCommand(existing.id, targetMode, requestedBy, reason);
-      await this.emitTrace(
-        'TCP',
-        'Gestor de Semáforos',
-        `Controlador ${existing.id}`,
-        `SET_MODE ${targetMode} → ACK OK`
-      );
+    if (!this.actuatorGateway.isControllerConnected(existing.id)) {
+      throw new Error(`Controlador de ${existing.id} desconectado: no se cambió el modo en BD`);
     }
+    const ack = await this.actuatorGateway.sendSetModeCommand(existing.id, targetMode, requestedBy, reason);
+    if (!ack.delivered || !ack.acknowledged || ack.controlMode !== targetMode) {
+      throw new Error(`No se confirmó el cambio físico de modo en ${existing.id}: ${ack.message}`);
+    }
+    await this.emitTrace(
+      'TCP',
+      'Gestor de Semáforos',
+      `Controlador ${existing.id}`,
+      `SET_MODE ${targetMode} → ACK OK`
+    );
 
     const updated: TrafficLight = {
       ...existing,

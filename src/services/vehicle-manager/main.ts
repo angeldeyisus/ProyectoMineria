@@ -100,7 +100,7 @@ export async function startVehicleManagerService(
     await new Promise<void>((resolve, reject) => {
       httpServer.once('error', reject);
       httpServer.listen(config.vehicleManager.httpPort, '0.0.0.0', () => {
-        logger.info(`API REST Gestor de Vehículos escuchando en http://0.0.0.0:${config.vehicleManager.httpPort}`);
+        logger.info(`API REST Gestor de Vehículos escuchando en ${web.scheme}://0.0.0.0:${config.vehicleManager.httpPort}`);
         resolve();
       });
     });

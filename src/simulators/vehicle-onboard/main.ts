@@ -83,7 +83,7 @@ export async function startVehicleSimulators(options?: {
   await Promise.all(agents.map((a) => a.start()));
   logger.info(`Flota simulada iniciada (${agents.length} dispositivos a bordo)`, {
     ids: selected.map((s) => s.id),
-    mqttUrl,
+    mqttUrl: security?.mode === 'secure' ? mqttUrl.replace(/^mqtt:\/\//, 'mqtts://') : mqttUrl,
     grpcAddr
   });
 

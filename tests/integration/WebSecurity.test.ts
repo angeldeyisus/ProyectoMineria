@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
+import * as grpc from '@grpc/grpc-js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { RunningMqttBroker, startMqttBroker } from '../../src/infrastructure-nodes/mqtt-broker/main';
@@ -14,8 +15,13 @@ import {
 } from '../../src/services/traffic-light-manager/main';
 import { RunningVehicleManager, startVehicleManagerService } from '../../src/services/vehicle-manager/main';
 import { MvtsServiceConfig } from '../../src/shared/config/ServiceConfig';
+import { mapXYToCoordinates } from '../../src/shared/domain/value-objects/Coordinates';
 import { getMineNodeById } from '../../src/shared/domain/value-objects/MineTopology';
 import { ConsoleLogger } from '../../src/shared/infrastructure/logging/ConsoleLogger';
+import { MqttAdapter } from '../../src/shared/infrastructure/messaging/MqttAdapter';
+import { loadMvtsGrpcPackage } from '../../src/shared/protocols/GrpcLoader';
+import { MQTT_TOPICS } from '../../src/shared/protocols/MqttTopics';
+import { GrpcSecurity } from '../../src/shared/security/GrpcSecurity';
 import { loadSecurityConfig } from '../../src/shared/security/SecurityConfig';
 import { TrafficLightFirmware } from '../../src/simulators/traffic-light-controller/TrafficLightFirmware';
 import { startControlCenterWebServer } from '../../src/web-servers/control-center/main';
@@ -287,6 +293,78 @@ describe('Seguridad REST / WebSocket / acceso web (HTTPS + WSS + roles)', () => 
     });
     expect(state.json().lastChangedBy).toBe('operador via congestion-engine');
     ws!.close();
+  });
+
+  it('flujo protegido completo: TLS/TCP → MQTT → WSS, entrega gRPC y reportes HTTPS', async () => {
+    const opened = await openWs(['mvts.v1', `bearer.${operatorToken}`], operatorOrigin);
+    expect(opened.ws).toBeDefined();
+    const events: Array<{ type: string }> = [];
+    opened.ws!.on('message', (raw) => events.push(JSON.parse(raw.toString('utf8'))));
+    const trucks = (['CAM-01', 'CAM-02'] as const).map((id) =>
+      new MqttAdapter(config.mqtt.url, `secure-flow-${id}`, new ConsoleLogger('Secure-E2E'), undefined,
+        { identity: id, security })
+    );
+    const grpcSecurity = GrpcSecurity.forIdentity('CAM-01', security);
+    const deliveryClient = new (loadMvtsGrpcPackage().VehicleDeliveryService)(
+      `${config.vehicleManager.grpcHost}:${config.vehicleManager.grpcPort}`,
+      grpcSecurity.channelCredentials(),
+      grpcSecurity.clientChannelOptions('vehicle-manager')
+    ) as grpc.Client & {
+      ReportMaterialDelivery: (
+        request: Record<string, unknown>, options: grpc.CallOptions,
+        callback: (err: grpc.ServiceError | null, response: Record<string, unknown>) => void
+      ) => void;
+    };
+    try {
+      const red = await request('https://localhost:23002/api/traffic-lights/SEM-02/state', {
+        method: 'PUT', headers: bearer(operatorToken, operatorOrigin),
+        body: { color: 'RED', controlMode: 'MANUAL', reason: 'Congestión de prueba' }
+      });
+      expect(red.status).toBe(200);
+      expect(red.json().deliveredOverTcp).toBe(true);
+      await Promise.all(trucks.map((client) => client.connect()));
+      for (const [index, id] of (['CAM-01', 'CAM-02'] as const).entries()) {
+        const coords = mapXYToCoordinates(index === 0 ? 475 : 460, index === 0 ? 325 : 330);
+        await trucks[index].publish(MQTT_TOPICS.vehicleTelemetry(id), {
+          vehicleId: id, name: `Camión ${id}`, model: 'Camión minero',
+          ...coords, speedKmh: 0, headingDeg: 0, status: 'WAITING_LIGHT',
+          currentZone: 'Intersección Central', currentRouteId: 'ROUTE_COBRE_NORTE',
+          nextTrafficLightId: 'SEM-02', materialType: 'COBRE', currentLoadTons: 215,
+          tripDirection: 'LOADED_TO_DESTINATION', timestamp: new Date().toISOString()
+        }, { qos: 0 });
+      }
+      for (let i = 0; i < 16 && !events.some((e) => e.type === 'CONGESTION_ALERT'); i++) {
+        await sleep(250);
+      }
+      expect(events.some((e) => e.type === 'CONGESTION_ALERT')).toBe(true);
+
+      const deliveryId = 'E2E-SECURE-DEL-001';
+      const receipt = await new Promise<Record<string, unknown>>((resolve, reject) =>
+        deliveryClient.ReportMaterialDelivery({
+          delivery_id: deliveryId, vehicle_id: 'CAM-01', vehicle_name: 'Camión CAM-01',
+          material_type: 'COBRE', quantity_tons: 215, origin_zone: 'Tajo Norte',
+          destination_zone: 'Planta Chancadora', delivered_at: new Date().toISOString()
+        }, { deadline: new Date(Date.now() + 5000) }, (err, response) =>
+          err ? reject(err) : resolve(response))
+      );
+      expect(receipt.accepted).toBe(true);
+      for (const period of ['day', 'week', 'month']) {
+        const result = await request(`https://localhost:23004/api/reports/materials?period=${period}`, {
+          headers: bearer(managerToken)
+        });
+        expect(result.status).toBe(200);
+        expect(result.json().deliveries.some((item: { id: string }) => item.id === deliveryId)).toBe(true);
+      }
+      const congestionReport = await request('https://localhost:23004/api/reports/congestions?period=day', {
+        headers: bearer(managerToken)
+      });
+      expect(congestionReport.json().totalEvents).toBeGreaterThan(0);
+      expect((await request('https://localhost:23004/api/reports/materials?period=day')).status).toBe(401);
+    } finally {
+      opened.ws?.close();
+      deliveryClient.close();
+      await Promise.all(trucks.map((client) => client.disconnect()));
+    }
   });
 
   it('los sitios web se sirven por HTTPS con el host con el que se accede (no localhost fijo)', async () => {

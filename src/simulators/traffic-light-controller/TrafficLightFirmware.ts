@@ -1,4 +1,5 @@
 import net, { Socket } from 'node:net';
+import tls from 'node:tls';
 import { TrafficLightColor, TrafficLightControlMode } from '../../shared/domain/entities/TrafficLight';
 import { ILogger } from '../../shared/domain/ports/ILogger';
 import { MineNode } from '../../shared/domain/value-objects/MineTopology';
@@ -6,12 +7,14 @@ import {
   CommandAckPayload,
   HelloPayload,
   serializeTcpFrame,
-  SetModePayload,
-  SetStatePayload,
   StateReportPayload,
   TcpFrame,
-  TcpFrameDecoder
+  TcpFrameDecoder,
+  validSetMode,
+  validSetState
 } from '../../shared/protocols/TcpProtocol';
+import { loadSecurityConfig, MvtsSecurityConfig, readIdentityMaterials } from '../../shared/security/SecurityConfig';
+import { isControllerIdentity } from '../../shared/security/SecurityPolicy';
 
 export interface TrafficLightCycleConfig {
   readonly greenDurationMs: number;
@@ -22,7 +25,7 @@ export interface TrafficLightCycleConfig {
 
 /**
  * Simulador del nodo "Controlador de Semáforo (Firmware de Sensores y Actuadores)".
- * Se conecta mediante Socket TCP puro al Gestor de Semáforos, envía telemetría de estado,
+ * Se conecta mediante TCP (mTLS en modo seguro) al Gestor de Semáforos, envía telemetría de estado,
  * heartbeats y ejecuta órdenes de cambio de luz con confirmación determinista (COMMAND_ACK).
  */
 export class TrafficLightFirmware {
@@ -35,6 +38,8 @@ export class TrafficLightFirmware {
   private heartbeatTimer: NodeJS.Timeout | null = null;
   private reconnectTimer: NodeJS.Timeout | null = null;
   private stopped = false;
+  private welcomed = false;
+  private lastServerSeq = -1;
 
   constructor(
     private readonly controllerId: string,
@@ -42,8 +47,11 @@ export class TrafficLightFirmware {
     private readonly tcpHost: string,
     private readonly tcpPort: number,
     private readonly cycleConfig: TrafficLightCycleConfig,
-    private readonly logger: ILogger
+    private readonly logger: ILogger,
+    private readonly security: MvtsSecurityConfig = loadSecurityConfig()
   ) {
+    if (!isControllerIdentity(controllerId)) throw new Error(`Controlador desconocido: ${controllerId}`);
+    if (security.mode === 'secure') readIdentityMaterials(security, controllerId);
     this.color = cycleConfig.initialColor;
   }
 
@@ -70,12 +78,16 @@ export class TrafficLightFirmware {
   private connect(): void {
     if (this.stopped) return;
 
-    const socket = net.createConnection({ host: this.tcpHost, port: this.tcpPort });
+    const socket = this.security.mode === 'secure'
+      ? this.openTlsConnection()
+      : net.createConnection({ host: this.tcpHost, port: this.tcpPort });
     this.socket = socket;
     this.decoder.reset();
+    this.welcomed = false;
+    this.lastServerSeq = -1;
     socket.setNoDelay(true);
 
-    socket.on('connect', () => {
+    socket.on(this.security.mode === 'secure' ? 'secureConnect' : 'connect', () => {
       this.logger.info(`Enlace TCP establecido con Gestor de Semáforos`, {
         controllerId: this.controllerId,
         color: this.color
@@ -120,6 +132,7 @@ export class TrafficLightFirmware {
           controllerId: this.controllerId,
           error: err instanceof Error ? err.message : String(err)
         });
+        socket.destroy();
       }
     });
 
@@ -143,9 +156,49 @@ export class TrafficLightFirmware {
     socket.on('close', scheduleReconnect);
   }
 
+  private openTlsConnection(): tls.TLSSocket {
+    if (!isControllerIdentity(this.controllerId)) throw new Error('Identidad de controlador inválida');
+    const materials = readIdentityMaterials(this.security, this.controllerId);
+    return tls.connect({
+      host: this.tcpHost,
+      port: this.tcpPort,
+      ca: materials.ca,
+      cert: materials.cert,
+      key: materials.key,
+      rejectUnauthorized: true,
+      minVersion: 'TLSv1.2',
+      checkServerIdentity: (_host, certificate) => {
+        const error = tls.checkServerIdentity(this.tcpHost, certificate);
+        if (error) return error;
+        if (certificate.subject.CN !== 'traffic-light-manager') {
+          return new Error('Servidor TCP con identidad distinta de traffic-light-manager');
+        }
+        return undefined;
+      }
+    });
+  }
+
   private handleIncomingFrame(frame: TcpFrame): void {
+    if (frame.controllerId !== this.controllerId || frame.seq <= this.lastServerSeq) {
+      this.socket?.destroy();
+      return;
+    }
+    this.lastServerSeq = frame.seq;
+    if (frame.type === 'WELCOME' && !this.welcomed) {
+      this.welcomed = frame.payload?.accepted === true;
+      if (!this.welcomed) this.socket?.destroy();
+      return;
+    }
+    if (!this.welcomed) {
+      this.socket?.destroy();
+      return;
+    }
     if (frame.type === 'SET_STATE') {
-      const cmd = frame.payload as unknown as SetStatePayload;
+      if (!validSetState(frame.payload)) {
+        this.socket?.destroy();
+        return;
+      }
+      const cmd = frame.payload;
       this.color = cmd.targetColor;
       this.controlMode = cmd.controlMode;
 
@@ -179,7 +232,11 @@ export class TrafficLightFirmware {
       };
       this.sendFrame(ack);
     } else if (frame.type === 'SET_MODE') {
-      const cmd = frame.payload as unknown as SetModePayload;
+      if (!validSetMode(frame.payload)) {
+        this.socket?.destroy();
+        return;
+      }
+      const cmd = frame.payload;
       this.controlMode = cmd.controlMode;
       if (this.phaseTimer) {
         clearTimeout(this.phaseTimer);
@@ -203,6 +260,8 @@ export class TrafficLightFirmware {
         }
       };
       this.sendFrame(ack);
+    } else if (frame.type !== 'HEARTBEAT_ACK' || frame.payload?.alive !== true) {
+      this.socket?.destroy();
     }
   }
 
