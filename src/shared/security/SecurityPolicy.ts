@@ -16,6 +16,9 @@ export const CONTROLLER_IDENTITIES = [
   'SEM-01', 'SEM-02', 'SEM-03', 'SEM-04', 'SEM-05'
 ] as const;
 
+export const WEB_SERVER_IDENTITIES = ['web-operator', 'web-manager'] as const;
+export type WebServerIdentity = typeof WEB_SERVER_IDENTITIES[number];
+
 export type ServiceIdentity = typeof SERVICE_IDENTITIES[number];
 export type VehicleIdentity = typeof VEHICLE_IDENTITIES[number];
 export type ControllerIdentity = typeof CONTROLLER_IDENTITIES[number];

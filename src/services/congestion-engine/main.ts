@@ -1,10 +1,9 @@
-import http from 'node:http';
-import cors from 'cors';
 import express from 'express';
 import { loadServiceConfig, MvtsServiceConfig } from '../../shared/config/ServiceConfig';
 import { MaterialDelivery } from '../../shared/domain/entities/MaterialDelivery';
 import { TrafficLight } from '../../shared/domain/entities/TrafficLight';
 import { Vehicle } from '../../shared/domain/entities/Vehicle';
+import { WebSecurity } from '../../shared/security/WebSecurity';
 import { ConsoleLogger } from '../../shared/infrastructure/logging/ConsoleLogger';
 import { MqttAdapter } from '../../shared/infrastructure/messaging/MqttAdapter';
 import { openMvtsDatabase } from '../../shared/infrastructure/persistence/SqliteConnection';
@@ -115,11 +114,13 @@ export async function startCongestionEngineService(
   );
 
   const app = express();
-  app.use(cors());
-  app.use(express.json());
+  const web = new WebSecurity(config);
+  app.use(web.corsMiddleware());
+  app.use(express.json({ limit: '16kb' }));
+  app.use('/api', web.requireFeature((req) => (req.method === 'GET' ? 'view-map' : 'control-lights')));
   app.use(createCongestionHttpRouter(analysisService));
 
-  const httpServer = http.createServer(app);
+  const httpServer = web.createServer(app, 'congestion-engine');
   wsGateway.attach(httpServer, {
     getSnapshotData: () => ({
       vehicles: analysisService.getCurrentVehicles(),
@@ -134,7 +135,7 @@ export async function startCongestionEngineService(
     onResolveCongestion: async (congestionId) => {
       await analysisService.resolveCongestion(congestionId);
     }
-  });
+  }, web);
 
   await new Promise<void>((resolve, reject) => {
     httpServer.once('error', reject);

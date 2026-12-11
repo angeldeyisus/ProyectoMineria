@@ -8,7 +8,13 @@ import { ILogger } from '../../../shared/domain/ports/ILogger';
 import { MINE_MAP_DIMENSIONS, MINE_NODES, MINE_ROADS } from '../../../shared/domain/value-objects/MineTopology';
 import { ProtocolTraceEvent } from '../../../shared/protocols/MqttTopics';
 import { ClientToServerWsMessage, ServerToClientWsMessage } from '../../../shared/protocols/WsProtocol';
+import { WebPrincipal } from '../../../shared/security/WebAuth';
+import { WS_SUBPROTOCOL, WebSecurity } from '../../../shared/security/WebSecurity';
 import { IRealtimeNotificationGateway } from '../domain/IRealtimeNotificationGateway';
+
+const COLORS: readonly string[] = ['GREEN', 'YELLOW', 'RED'];
+const MODES: readonly string[] = ['AUTO', 'MANUAL'];
+const MAX_WS_PAYLOAD_BYTES = 8 * 1024;
 
 export interface WebSocketGatewayDeps {
   getSnapshotData: () => {
@@ -37,10 +43,32 @@ export class WebSocketGateway implements IRealtimeNotificationGateway {
 
   constructor(private readonly logger: ILogger) {}
 
-  public attach(httpServer: http.Server, deps: WebSocketGatewayDeps): void {
-    this.wss = new WebSocketServer({ server: httpServer, path: '/ws' });
+  public attach(httpServer: http.Server, deps: WebSocketGatewayDeps, security?: WebSecurity): void {
+    // Seguridad del upgrade: origen + token con rol de operador (modo seguro).
+    const principals = new WeakMap<http.IncomingMessage, WebPrincipal | null>();
+    this.wss = new WebSocketServer({
+      server: httpServer,
+      path: '/ws',
+      maxPayload: MAX_WS_PAYLOAD_BYTES,
+      handleProtocols: (protocols) => (protocols.has(WS_SUBPROTOCOL) ? WS_SUBPROTOCOL : false),
+      verifyClient: (info, done) => {
+        if (!security) {
+          done(true);
+          return;
+        }
+        const decision = security.authenticateUpgrade(info.req, 'control-lights');
+        if (!decision.ok) {
+          this.logger.warn('Upgrade WebSocket rechazado', { reason: decision.reason, origin: info.origin });
+          done(false, decision.status, decision.reason);
+          return;
+        }
+        principals.set(info.req, decision.principal);
+        done(true);
+      }
+    });
 
-    this.wss.on('connection', (ws) => {
+    this.wss.on('connection', (ws, req) => {
+      const principal = principals.get(req) ?? null;
       this.logger.info('Cliente Centro de Control conectado vía WebSocket', {
         totalClients: this.wss?.clients.size ?? 0
       });
@@ -60,9 +88,22 @@ export class WebSocketGateway implements IRealtimeNotificationGateway {
 
       ws.on('message', async (raw) => {
         try {
+          if (principal && principal.exp * 1000 <= Date.now()) {
+            ws.close(4401, 'Sesion expirada');
+            return;
+          }
           const msg = JSON.parse(raw.toString('utf8')) as ClientToServerWsMessage;
           if (msg.type === 'OVERRIDE_TRAFFIC_LIGHT') {
-            const result = await deps.onOverrideTrafficLight(msg.payload);
+            const p = msg.payload;
+            if (!p || typeof p.trafficLightId !== 'string' || !COLORS.includes(p.targetColor) ||
+                !MODES.includes(p.controlMode)) {
+              throw new Error('Comando de semaforo invalido');
+            }
+            const result = await deps.onOverrideTrafficLight({
+              ...p,
+              requestedBy: principal?.subject ?? p.requestedBy,
+              reason: String(p.reason ?? '').slice(0, 200)
+            });
             this.send(ws, {
               type: 'COMMAND_RESULT',
               payload: {
@@ -72,6 +113,7 @@ export class WebSocketGateway implements IRealtimeNotificationGateway {
               }
             });
           } else if (msg.type === 'RESOLVE_CONGESTION') {
+            if (typeof msg.payload?.congestionId !== 'string') throw new Error('Congestion invalida');
             await deps.onResolveCongestion(msg.payload.congestionId);
           }
         } catch (err) {

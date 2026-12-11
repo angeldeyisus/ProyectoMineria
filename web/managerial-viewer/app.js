@@ -28,9 +28,9 @@
 
     try {
       const [summaryRes, matRes, congRes] = await Promise.all([
-        fetch(`${cfg.reportApiBase}/api/reports/summary`),
-        fetch(`${cfg.reportApiBase}/api/reports/materials?${matParams}`),
-        fetch(`${cfg.reportApiBase}/api/reports/congestions?${congParams}`)
+        MVTSAuth.fetch(`${cfg.reportApiBase}/api/reports/summary`),
+        MVTSAuth.fetch(`${cfg.reportApiBase}/api/reports/materials?${matParams}`),
+        MVTSAuth.fetch(`${cfg.reportApiBase}/api/reports/congestions?${congParams}`)
       ]);
 
       const summary = await summaryRes.json();
@@ -277,7 +277,18 @@
     const params = new URLSearchParams({ period: currentPeriod, format });
     if (kind === 'materials' && material) params.set('material', material);
     const url = `${cfg.reportApiBase}/api/reports/${kind}/export?${params}`;
-    window.open(url, '_blank');
+    // El token viaja en la cabecera Authorization: se descarga con fetch y se guarda como archivo.
+    MVTSAuth.fetch(url)
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = `reporte-${kind}-${currentPeriod}.${format}`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      })
+      .catch((err) => console.error('Error exportando reporte:', err));
   }
 
   document.querySelectorAll('.period-btn').forEach((btn) => {
@@ -298,5 +309,5 @@
   document.getElementById('btn-export-cong-csv').addEventListener('click', () => downloadExport('congestions', 'csv'));
   document.getElementById('btn-export-cong-json').addEventListener('click', () => downloadExport('congestions', 'json'));
 
-  loadAllReports();
+  MVTSAuth.ready.then(loadAllReports);
 })();
