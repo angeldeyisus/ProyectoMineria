@@ -36,7 +36,9 @@ export async function startTrafficLightManagerService(
   const mqttAdapter = new MqttAdapter(
     config.mqtt.url,
     `mvts-traffic-light-manager-${process.pid}`,
-    logger
+    logger,
+    undefined,
+    { identity: 'traffic-light-manager', security: config.security }
   );
   await mqttAdapter.connect();
 

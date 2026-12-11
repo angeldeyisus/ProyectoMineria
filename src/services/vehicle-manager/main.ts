@@ -1,9 +1,12 @@
 import express from 'express';
 import { loadServiceConfig, MvtsServiceConfig } from '../../shared/config/ServiceConfig';
-import { VehicleStatus, VehicleTelemetryPayload } from '../../shared/domain/entities/Vehicle';
 import { WebSecurity } from '../../shared/security/WebSecurity';
 import { ConsoleLogger } from '../../shared/infrastructure/logging/ConsoleLogger';
 import { MqttAdapter } from '../../shared/infrastructure/messaging/MqttAdapter';
+import {
+  parseVehicleStatusTopic,
+  parseVehicleTelemetryPayload
+} from '../../shared/infrastructure/messaging/MqttPayloadValidator';
 import { openMvtsDatabase } from '../../shared/infrastructure/persistence/SqliteConnection';
 import { SqliteMaterialDeliveryRepository } from '../../shared/infrastructure/persistence/SqliteMaterialDeliveryRepository';
 import { SqliteVehicleRepository } from '../../shared/infrastructure/persistence/SqliteVehicleRepository';
@@ -41,7 +44,9 @@ export async function startVehicleManagerService(
   const mqttAdapter = new MqttAdapter(
     config.mqtt.url,
     `mvts-vehicle-manager-${process.pid}`,
-    logger
+    logger,
+    undefined,
+    { identity: 'vehicle-manager', security: config.security }
   );
 
   const trackingService = new VehicleTrackingService(vehicleRepo, vehicleRepo, mqttAdapter, logger);
@@ -52,8 +57,12 @@ export async function startVehicleManagerService(
 
     await mqttAdapter.subscribe(
       MQTT_TOPICS.vehicleTelemetryWildcard,
-      async (_topic, payload) => {
-        const data = JSON.parse(payload.toString('utf8')) as VehicleTelemetryPayload;
+      async (topic, payload) => {
+        const data = parseVehicleTelemetryPayload(topic, payload);
+        if (!data) {
+          logger.warn('Telemetría MQTT rechazada por payload o tópico inválido', { topic });
+          return;
+        }
         await trackingService.handleTelemetry(data);
       },
       0
@@ -62,12 +71,12 @@ export async function startVehicleManagerService(
     await mqttAdapter.subscribe(
       MQTT_TOPICS.vehicleStatusWildcard,
       async (topic, payload) => {
-        const parts = topic.split('/');
-        const vehicleId = parts[2];
-        const statusText = payload.toString('utf8').trim() as VehicleStatus;
-        if (vehicleId && statusText === 'OFFLINE') {
-          await trackingService.handleVehicleStatus(vehicleId, 'OFFLINE');
+        const parsed = parseVehicleStatusTopic(topic, payload);
+        if (!parsed) {
+          logger.warn('Evento de estado MQTT inválido ignorado', { topic });
+          return;
         }
+        await trackingService.handleVehicleStatus(parsed.vehicleId, parsed.status);
       },
       1
     );

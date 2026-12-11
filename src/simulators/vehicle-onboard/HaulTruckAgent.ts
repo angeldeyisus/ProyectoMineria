@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import * as grpc from '@grpc/grpc-js';
-import { TrafficLight, TrafficLightColor } from '../../shared/domain/entities/TrafficLight';
+import { TrafficLightColor } from '../../shared/domain/entities/TrafficLight';
 import { VehicleStatus, VehicleTelemetryPayload } from '../../shared/domain/entities/Vehicle';
 import { ILogger } from '../../shared/domain/ports/ILogger';
 import { euclideanDistance, mapXYToCoordinates } from '../../shared/domain/value-objects/Coordinates';
@@ -9,9 +9,11 @@ import {
   MineRouteDefinition
 } from '../../shared/domain/value-objects/MineTopology';
 import { MqttAdapter } from '../../shared/infrastructure/messaging/MqttAdapter';
+import { parseTrafficLightEventPayload } from '../../shared/infrastructure/messaging/MqttPayloadValidator';
 import { loadMvtsGrpcPackage } from '../../shared/protocols/GrpcLoader';
 import { MQTT_TOPICS } from '../../shared/protocols/MqttTopics';
 import { GrpcSecurity, grpcDeadline } from '../../shared/security/GrpcSecurity';
+import { MvtsSecurityConfig } from '../../shared/security/SecurityConfig';
 import { isVehicleIdentity } from '../../shared/security/SecurityPolicy';
 
 export interface HaulTruckProfile {
@@ -60,8 +62,11 @@ export class HaulTruckAgent {
     mqttUrl: string,
     vehicleGrpcAddress: string,
     private readonly logger: ILogger,
-    grpcSecurity?: GrpcSecurity
+    security?: MvtsSecurityConfig
   ) {
+    if (!isVehicleIdentity(profile.id)) {
+      throw new Error(`Identidad de vehículo no reconocida para MQTT: ${profile.id}`);
+    }
     this.waypoints = [...profile.route.waypoints];
     const startIdx = Math.min(profile.initialProgressIndex, this.waypoints.length - 2);
     this.segmentIndex = startIdx;
@@ -74,26 +79,29 @@ export class HaulTruckAgent {
     this.y = startNode.coordinates.y + this.laneOffsetPx;
     this.currentLoadTons = this.generateLoadTons();
 
-    this.mqtt = new MqttAdapter(mqttUrl, `mvts-truck-${profile.id}-${process.pid}`, logger, {
-      will: {
-        topic: MQTT_TOPICS.vehicleStatus(profile.id),
-        payload: Buffer.from('OFFLINE'),
-        qos: 1,
-        retain: false
-      }
-    });
+    this.mqtt = new MqttAdapter(
+      mqttUrl,
+      `mvts-truck-${profile.id}-${process.pid}`,
+      logger,
+      {
+        will: {
+          topic: MQTT_TOPICS.vehicleStatus(profile.id),
+          payload: Buffer.from('OFFLINE'),
+          qos: 1,
+          retain: false
+        }
+      },
+      { identity: profile.id, security }
+    );
 
     // mTLS: el camión se autentica con SU certificado (CN = CAM-0X) y verifica que
     // el servidor sea "vehicle-manager". El servidor rechaza reportes a nombre de otro camión.
-    if (!isVehicleIdentity(profile.id)) {
-      throw new Error(`Perfil de camión sin identidad registrada: ${profile.id}`);
-    }
-    const security = grpcSecurity ?? GrpcSecurity.forIdentity(profile.id);
+    const grpcSecurity = GrpcSecurity.forIdentity(profile.id, security);
     const pkg = loadMvtsGrpcPackage();
     this.grpcClient = new pkg.VehicleDeliveryService(
       vehicleGrpcAddress,
-      security.channelCredentials(),
-      security.clientChannelOptions('vehicle-manager')
+      grpcSecurity.channelCredentials(),
+      grpcSecurity.clientChannelOptions('vehicle-manager')
     ) as unknown as typeof this.grpcClient;
   }
 
@@ -104,7 +112,11 @@ export class HaulTruckAgent {
     await this.mqtt.subscribe(
       MQTT_TOPICS.eventTrafficLightUpdated,
       (_topic, payload) => {
-        const light = JSON.parse(payload.toString('utf8')) as TrafficLight;
+        const light = parseTrafficLightEventPayload(payload);
+        if (!light) {
+          this.logger.warn('Evento de semáforo MQTT inválido ignorado', { vehicleId: this.profile.id });
+          return;
+        }
         this.knownLightColors.set(light.id, light.color);
       },
       1

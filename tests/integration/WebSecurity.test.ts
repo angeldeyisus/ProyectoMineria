@@ -285,7 +285,7 @@ describe('Seguridad REST / WebSocket / acceso web (HTTPS + WSS + roles)', () => 
     const state = await request('https://localhost:23002/api/traffic-lights/SEM-02', {
       headers: bearer(operatorToken)
     });
-    expect(state.json().lastChangedBy).toBe('operador');
+    expect(state.json().lastChangedBy).toBe('operador via congestion-engine');
     ws!.close();
   });
 

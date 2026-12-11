@@ -59,11 +59,19 @@ export async function startReportGeneratorService(
   // Conexión opcional a MQTT para emitir trazas de observabilidad de peticiones REST
   let mqttAdapter: MqttAdapter | undefined;
   try {
-    const adapter = new MqttAdapter(config.mqtt.url, `mvts-report-generator-${process.pid}`, logger);
+    const adapter = new MqttAdapter(
+      config.mqtt.url,
+      `mvts-report-generator-${process.pid}`,
+      logger,
+      undefined,
+      { identity: 'report-generator', security: config.security }
+    );
     await adapter.connect();
     mqttAdapter = adapter;
-  } catch {
-    logger.warn('Broker MQTT no disponible; el Generador de Reportes continuará operando vía REST y gRPC');
+  } catch (err) {
+    logger.warn('Broker MQTT no disponible o rechazó conexión; el Generador de Reportes continuará operando vía REST y gRPC', {
+      error: err instanceof Error ? err.message : String(err)
+    });
   }
 
   const app = express();
