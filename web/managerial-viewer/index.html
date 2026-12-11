@@ -1,196 +1,128 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="es">
   <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>MVTS · Dispositivo Gerencial (Visor de Reportes)</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f5f3ed" />
+    <title>MVTS · Lectura de la mina</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <header class="topbar">
-      <div class="brand">
-        <div class="brand-badge">MVTS · BI</div>
-        <div>
-          <h1>Dispositivo Gerencial · Visor de Reportes Mineros</h1>
-          <p class="subtitle">Analítica de Material Transportado (Día / Semana / Mes) y Condiciones de Congestión</p>
-        </div>
+    <a class="skip-link" href="#main-content">Ir a los reportes</a>
+    <header class="site-header">
+      <div class="brand" aria-label="MVTS Minera">
+        <span class="brand-mark" aria-hidden="true">M<span>·</span></span>
+        <span class="brand-name">MVTS <small>/ MINERA</small></span>
       </div>
-
-      <div class="topbar-actions">
-        <span class="proto-pill">REST / HTTP · Descarga CSV &amp; JSON</span>
-        <button id="btn-reload" class="btn btn-secondary">↻ Actualizar Datos</button>
-        <a id="link-operator" class="btn btn-primary" href="http://localhost:4100" target="_blank" rel="noopener">
-          🗺 Centro de Control ↗
-        </a>
-      </div>
+      <span class="header-center">Lectura de la mina</span>
+      <nav class="header-actions" aria-label="Navegación principal">
+        <a id="link-operator" class="nav-link" href="http://localhost:4100">← Volver al mapa</a>
+      </nav>
     </header>
 
-    <main class="container">
-      <!-- KPIs Ejecutivos -->
-      <section class="kpi-grid">
-        <article class="kpi-card">
-          <span class="kpi-label">Material Hoy (24h)</span>
-          <strong id="kpi-day-tons" class="kpi-value">0 t</strong>
-          <span id="kpi-day-trips" class="kpi-sub">0 entregas</span>
-        </article>
-        <article class="kpi-card">
-          <span class="kpi-label">Material Semana (7d)</span>
-          <strong id="kpi-week-tons" class="kpi-value text-amber">0 t</strong>
-          <span id="kpi-week-trips" class="kpi-sub">0 entregas</span>
-        </article>
-        <article class="kpi-card">
-          <span class="kpi-label">Material Mes (30d)</span>
-          <strong id="kpi-month-tons" class="kpi-value text-emerald">0 t</strong>
-          <span id="kpi-month-trips" class="kpi-sub">0 entregas</span>
-        </article>
-        <article class="kpi-card">
-          <span class="kpi-label">Congestiones (Mes)</span>
-          <strong id="kpi-cong-total" class="kpi-value text-red">0</strong>
-          <span id="kpi-cong-sub" class="kpi-sub">Zona crítica: —</span>
-        </article>
-        <article class="kpi-card">
-          <span class="kpi-label">Estado Vivo (vía gRPC)</span>
-          <strong id="kpi-live-fleet" class="kpi-value text-cyan">—</strong>
-          <span id="kpi-live-lights" class="kpi-sub">Consultado por Generador de Reportes</span>
-        </article>
-      </section>
+    <main id="main-content" class="report-page">
+      <div class="report-hero">
+        <div class="eyebrow"><span class="eyebrow-line"></span> LECTURA DE LA MINA <span class="eyebrow-index">02 / 02</span></div>
+        <h1>Más allá del <em>recorrido.</em></h1>
+        <p>Material que llegó a destino. Lugares donde el tránsito se detuvo. Una lectura clara para decidir qué sigue.</p>
+      </div>
 
-      <!-- Barra de filtros globales -->
-      <section class="filter-bar">
-        <div class="period-tabs" role="tablist">
-          <button class="period-btn" data-period="day">Por Día (24h)</button>
-          <button class="period-btn active" data-period="week">Por Semana (7 días)</button>
-          <button class="period-btn" data-period="month">Por Mes (30 días)</button>
+      <div class="report-controls">
+        <div class="report-switch" role="tablist" aria-label="Tipo de reporte">
+          <button class="report-tab is-active" type="button" role="tab" data-report="materials" aria-selected="true">Material transportado</button>
+          <button class="report-tab" type="button" role="tab" data-report="congestions" aria-selected="false">Congestiones</button>
         </div>
-
-        <div class="filter-controls">
-          <label for="material-filter">Material:</label>
-          <select id="material-filter">
-            <option value="">Todos los materiales</option>
-            <option value="COBRE">Cobre</option>
-            <option value="ORO">Oro</option>
-            <option value="HIERRO">Hierro</option>
-            <option value="PLATA">Plata</option>
-            <option value="ESTERIL">Estéril</option>
-          </select>
-
-          <label for="severity-filter">Severidad congestión:</label>
-          <select id="severity-filter">
-            <option value="">Todas</option>
-            <option value="CRITICAL">Crítica</option>
-            <option value="HIGH">Alta</option>
-            <option value="MEDIUM">Media</option>
-            <option value="LOW">Baja</option>
-          </select>
+        <div class="period-controls">
+          <div class="period-tabs" role="group" aria-label="Periodo">
+            <button class="period-btn" data-period="day" type="button">24 h</button>
+            <button class="period-btn active" data-period="week" type="button">7 días</button>
+            <button class="period-btn" data-period="month" type="button">30 días</button>
+          </div>
+          <button id="btn-reload" type="button" class="icon-button" title="Actualizar datos" aria-label="Actualizar reportes">↻</button>
         </div>
-      </section>
+      </div>
 
-      <!-- SECCIÓN 1: REPORTE DE MATERIAL TRANSPORTADO -->
-      <section class="report-section">
-        <div class="section-header">
+      <div id="report-error" class="report-error" role="alert" hidden>No se pudieron cargar los datos. Intenta actualizar.</div>
+
+      <section id="material-view" class="report-view" role="tabpanel" aria-label="Material transportado">
+        <div class="section-intro">
           <div>
-            <h2 id="material-report-title">Reporte de Material Transportado</h2>
-            <p id="material-report-sub" class="section-sub">Resumen de toneladas y viajes reportados al llegar al destino</p>
+            <div class="eyebrow">01 — PRODUCCIÓN</div>
+            <h2 id="material-report-title">Material transportado</h2>
+            <p id="material-report-sub">Viajes y toneladas entregadas en destino.</p>
           </div>
-          <div class="export-actions">
-            <button id="btn-export-mat-csv" class="btn btn-secondary btn-sm">⬇ Descargar CSV</button>
-            <button id="btn-export-mat-json" class="btn btn-secondary btn-sm">⬇ Descargar JSON</button>
-          </div>
+          <label class="filter-label" for="material-filter">Material
+            <select id="material-filter">
+              <option value="">Todos</option><option value="COBRE">Cobre</option>
+              <option value="ORO">Oro</option><option value="HIERRO">Hierro</option>
+              <option value="PLATA">Plata</option><option value="ESTERIL">Estéril</option>
+            </select>
+          </label>
         </div>
 
-        <div class="charts-grid">
-          <div class="card">
-            <h3>Toneladas Transportadas en el Periodo</h3>
-            <div id="chart-timeline" class="chart-box"></div>
-          </div>
-
-          <div class="card">
-            <h3>Distribución por Tipo de Material</h3>
-            <div id="chart-materials" class="bars-box"></div>
-            <div id="destinations-summary" class="dest-strip"></div>
-          </div>
+        <div class="metric-row">
+          <article class="metric"><span>Últimas 24 horas</span><strong id="kpi-day-tons">—</strong><small id="kpi-day-trips">— viajes</small></article>
+          <article class="metric"><span>Últimos 7 días</span><strong id="kpi-week-tons">—</strong><small id="kpi-week-trips">— viajes</small></article>
+          <article class="metric"><span>Últimos 30 días</span><strong id="kpi-month-tons">—</strong><small id="kpi-month-trips">— viajes</small></article>
         </div>
 
-        <div class="card table-card">
-          <div class="table-header">
-            <h3>Detalle de Entregas de Material</h3>
-            <span id="deliveries-count-badge" class="badge">0 registros</span>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>ID Entrega</th>
-                  <th>Fecha y Hora</th>
-                  <th>Vehículo</th>
-                  <th>Material</th>
-                  <th>Cantidad (t)</th>
-                  <th>Origen</th>
-                  <th>Punto Final</th>
-                </tr>
-              </thead>
+        <div class="visual-grid">
+          <article class="visual-panel"><div class="panel-heading"><span class="panel-index">01</span><h3>Evolución del material</h3></div><div id="chart-timeline" class="chart-box"></div></article>
+          <article class="visual-panel"><div class="panel-heading"><span class="panel-index">02</span><h3>¿Qué se transportó?</h3></div><div id="chart-materials" class="bars-box"></div><div id="destinations-summary" class="dest-strip"></div></article>
+        </div>
+
+        <details class="data-details">
+          <summary>Ver entregas individuales <span id="deliveries-count-badge" class="count-badge">0 registros</span></summary>
+          <div class="data-inner">
+            <div class="export-actions"><button id="btn-export-mat-csv" type="button">Descargar CSV</button><button id="btn-export-mat-json" type="button">Descargar JSON</button></div>
+            <div class="table-wrap"><table>
+              <thead><tr><th>Entrega</th><th>Fecha</th><th>Camión</th><th>Material</th><th>Toneladas</th><th>Origen</th><th>Destino</th></tr></thead>
               <tbody id="table-deliveries"></tbody>
-            </table>
+            </table></div>
           </div>
-        </div>
+        </details>
       </section>
 
-      <!-- SECCIÓN 2: REPORTE DE CONGESTIONES Y CONDICIONES PREVENTIVAS -->
-      <section class="report-section">
-        <div class="section-header">
+      <section id="traffic-view" class="report-view" role="tabpanel" aria-label="Congestiones" hidden>
+        <div class="section-intro">
           <div>
-            <h2 id="congestion-report-title">Reporte de Congestiones y Análisis Preventivo</h2>
-            <p id="congestion-report-sub" class="section-sub">Registro histórico de condiciones de ocurrencia para toma de acciones preventivas</p>
+            <div class="eyebrow">02 — MOVILIDAD</div>
+            <h2 id="congestion-report-title">Congestiones</h2>
+            <p id="congestion-report-sub">Dónde se detuvo el tránsito y qué condiciones lo provocaron.</p>
           </div>
-          <div class="export-actions">
-            <button id="btn-export-cong-csv" class="btn btn-secondary btn-sm">⬇ Descargar CSV</button>
-            <button id="btn-export-cong-json" class="btn btn-secondary btn-sm">⬇ Descargar JSON</button>
-          </div>
+          <label class="filter-label" for="severity-filter">Gravedad
+            <select id="severity-filter">
+              <option value="">Todas</option><option value="CRITICAL">Crítica</option>
+              <option value="HIGH">Alta</option><option value="MEDIUM">Media</option><option value="LOW">Baja</option>
+            </select>
+          </label>
         </div>
-
-        <!-- Acciones preventivas automáticas -->
-        <div class="insights-card">
-          <h3>💡 Hallazgos y Acciones Preventivas Recomendadas</h3>
+        <div class="traffic-spotlight">
+          <div><span>Eventos del mes</span><strong id="kpi-cong-total">—</strong><small id="kpi-cong-sub">Analizando zonas</small></div>
+          <div class="spotlight-note"><span>Situación actual</span><strong id="kpi-live-fleet">—</strong><small id="kpi-live-lights">Esperando datos en vivo</small></div>
+        </div>
+        <div class="visual-grid">
+          <article class="visual-panel"><div class="panel-heading"><span class="panel-index">01</span><h3>Zonas a vigilar</h3></div><div id="chart-zones" class="bars-box"></div></article>
+          <article class="visual-panel"><div class="panel-heading"><span class="panel-index">02</span><h3>Condiciones de tránsito</h3></div><div id="conditions-breakdown" class="conditions-grid"></div></article>
+        </div>
+        <article class="insights-panel">
+          <div class="eyebrow">LO QUE PODEMOS MEJORAR</div>
+          <h3>Acciones preventivas</h3>
           <ul id="preventive-insights-list"></ul>
-        </div>
-
-        <div class="charts-grid">
-          <div class="card">
-            <h3>Zonas con Mayor Incidencia (Cuellos de Botella)</h3>
-            <div id="chart-zones" class="bars-box"></div>
-          </div>
-
-          <div class="card">
-            <h3>Condiciones Asociadas (Semáforos, Turnos y Severidad)</h3>
-            <div id="conditions-breakdown" class="conditions-grid"></div>
-          </div>
-        </div>
-
-        <div class="card table-card">
-          <div class="table-header">
-            <h3>Bitácora Histórica de Congestiones y Condiciones</h3>
-            <span id="congestions-count-badge" class="badge">0 eventos</span>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Fecha</th>
-                  <th>Zona / Semáforo</th>
-                  <th>Severidad</th>
-                  <th>Estado</th>
-                  <th>Camiones / Vel.</th>
-                  <th>Condiciones (Luz · Turno · Pendiente)</th>
-                  <th>Causa y Acción Preventiva</th>
-                </tr>
-              </thead>
+        </article>
+        <details class="data-details">
+          <summary>Ver historial de congestiones <span id="congestions-count-badge" class="count-badge">0 eventos</span></summary>
+          <div class="data-inner">
+            <div class="export-actions"><button id="btn-export-cong-csv" type="button">Descargar CSV</button><button id="btn-export-cong-json" type="button">Descargar JSON</button></div>
+            <div class="table-wrap"><table>
+              <thead><tr><th>Fecha</th><th>Zona</th><th>Gravedad</th><th>Estado</th><th>Camiones</th><th>Condiciones</th><th>Causa y acción</th></tr></thead>
               <tbody id="table-congestions"></tbody>
-            </table>
+            </table></div>
           </div>
-        </div>
+        </details>
       </section>
+      <footer class="report-footer">MVTS / MINERA <span>·</span> Escenario de operación simulado</footer>
     </main>
-
     <script src="/config.js"></script>
     <script src="/shared/auth.js"></script>
     <script src="app.js"></script>

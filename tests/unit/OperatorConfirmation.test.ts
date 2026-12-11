@@ -14,6 +14,7 @@ interface FakeElement {
   close: (value: string) => void;
   closest: () => FakeElement;
   appendChild: () => void;
+  replaceChildren: () => void;
 }
 
 function operatorPage() {
@@ -43,7 +44,8 @@ function operatorPage() {
       this.listeners.delete('close');
     },
     closest() { return this; },
-    appendChild() {}
+    appendChild() {},
+    replaceChildren() {}
   });
   const elements = new Map<string, FakeElement>();
   const get = (id: string) => {
@@ -61,7 +63,10 @@ function operatorPage() {
   let clickHandler: (event: { target: FakeElement }) => void = () => {};
   const requests: string[] = [];
   const context = {
-    window: { MVTS_CONFIG: { managerialViewerUrl: 'https://localhost:4200', trafficLightApiBase: 'https://localhost:3002' } },
+    window: {
+      MVTS_CONFIG: { managerialViewerUrl: 'https://localhost:4200', trafficLightApiBase: 'https://localhost:3002' },
+      addEventListener: () => {}
+    },
     document,
     Map: TrackedMap,
     Element: Object,

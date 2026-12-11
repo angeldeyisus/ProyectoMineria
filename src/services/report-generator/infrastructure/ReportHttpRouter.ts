@@ -127,8 +127,13 @@ export function createReportHttpRouter(
   router.get('/api/reports/congestions/export', (req, res) => {
     const period = parsePeriod(req.query.period);
     const format = parseFormat(req.query.format);
+    const zone = typeof req.query.zone === 'string' && req.query.zone.trim() ? req.query.zone : undefined;
+    const severity =
+      typeof req.query.severity === 'string' && req.query.severity.trim()
+        ? (req.query.severity.toUpperCase() as CongestionSeverity)
+        : undefined;
 
-    const artifact = reportService.exportCongestionReport(period, format);
+    const artifact = reportService.exportCongestionReport(period, format, { zone, severity });
     emitRestTrace(`Descarga reporte congestiones (${period}.${artifact.fileExtension})`);
 
     res.setHeader('Content-Type', artifact.contentType);

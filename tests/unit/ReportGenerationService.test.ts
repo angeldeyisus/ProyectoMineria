@@ -129,4 +129,24 @@ describe('ReportGenerationService (OCP: PeriodStrategies & Exporters)', () => {
     expect(json.contentType).toContain('application/json');
     expect(() => JSON.parse(json.content)).not.toThrow();
   });
+
+  it('aplica el filtro de severidad también al exportar congestiones', () => {
+    const filters: CongestionFilter[] = [];
+    const filteredService = new ReportGenerationService(
+      deliveryReader,
+      {
+        ...congestionReader,
+        findByFilter: (filter) => {
+          filters.push(filter ?? {});
+          return [];
+        }
+      },
+      [new DailyPeriodStrategy(), new WeeklyPeriodStrategy(), new MonthlyPeriodStrategy()],
+      [new JsonReportExporter(), new CsvReportExporter()]
+    );
+
+    const exported = filteredService.exportCongestionReport('week', 'json', { severity: 'HIGH' });
+    expect(filters[0].severity).toBe('HIGH');
+    expect(JSON.parse(exported.content).totalRecords).toBe(0);
+  });
 });

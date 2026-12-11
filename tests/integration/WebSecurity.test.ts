@@ -295,6 +295,20 @@ describe('Seguridad REST / WebSocket / acceso web (HTTPS + WSS + roles)', () => 
     ws!.close();
   });
 
+  it('sirve el mapa localmente y limita las teselas externas al sitio del operador', async () => {
+    const operator = await request('https://localhost:25100/');
+    const leaflet = await request('https://localhost:25100/vendor/leaflet/leaflet.js');
+    const management = await request('https://localhost:25200/');
+    expect(operator.status).toBe(200);
+    expect(operator.body).toContain('Proyección ilustrativa · No es GPS real');
+    expect(leaflet.status).toBe(200);
+    expect(operator.headers['content-security-policy']).toContain('https://tile.openstreetmap.org');
+    expect(management.headers['content-security-policy']).not.toContain('tile.openstreetmap.org');
+    expect(operator.headers['referrer-policy']).toBe('strict-origin-when-cross-origin');
+    expect(management.headers['referrer-policy']).toBe('no-referrer');
+    expect((await request('https://localhost:25200/vendor/leaflet/leaflet.js')).status).toBe(404);
+  });
+
   it('flujo protegido completo: TLS/TCP → MQTT → WSS, entrega gRPC y reportes HTTPS', async () => {
     const opened = await openWs(['mvts.v1', `bearer.${operatorToken}`], operatorOrigin);
     expect(opened.ws).toBeDefined();

@@ -9,12 +9,16 @@
   let currentPeriod = 'week';
 
   const MATERIAL_COLORS = {
-    COBRE: '#f59e0b',
-    ORO: '#facc15',
-    HIERRO: '#38bdf8',
-    PLATA: '#cbd5e1',
-    ESTERIL: '#a855f7'
+    COBRE: '#a85230',
+    ORO: '#a77c25',
+    HIERRO: '#315d76',
+    PLATA: '#727f79',
+    ESTERIL: '#647059'
   };
+
+  const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[char]);
 
   async function loadAllReports() {
     const material = document.getElementById('material-filter').value;
@@ -32,6 +36,7 @@
         MVTSAuth.fetch(`${cfg.reportApiBase}/api/reports/materials?${matParams}`),
         MVTSAuth.fetch(`${cfg.reportApiBase}/api/reports/congestions?${congParams}`)
       ]);
+      if (!summaryRes.ok || !matRes.ok || !congRes.ok) throw new Error('Los reportes no están disponibles');
 
       const summary = await summaryRes.json();
       const matReport = await matRes.json();
@@ -40,7 +45,9 @@
       renderSummary(summary);
       renderMaterialReport(matReport);
       renderCongestionReport(congReport);
+      document.getElementById('report-error').hidden = true;
     } catch (err) {
+      document.getElementById('report-error').hidden = false;
       console.error('Error cargando reportes gerenciales:', err);
     }
   }
@@ -72,10 +79,10 @@
   }
 
   function renderMaterialReport(report) {
-    document.getElementById('material-report-title').textContent =
-      `Material Transportado · ${report.periodLabel}`;
+    const period = { day: 'Últimas 24 horas', week: 'Últimos 7 días', month: 'Últimos 30 días' }[currentPeriod];
+    document.getElementById('material-report-title').textContent = 'Material transportado';
     document.getElementById('material-report-sub').textContent =
-      `Total: ${report.totalTons.toLocaleString('es-MX')} toneladas en ${report.totalTrips} viajes (promedio ${report.averageTonsPerTrip} t/viaje)`;
+      `${period} · ${Math.round(report.totalTons).toLocaleString('es-MX')} t entregadas en ${report.totalTrips} viajes`;
 
     renderTimelineChart(report.timeline);
     renderMaterialBreakdown(report.byMaterial, report.byDestination);
@@ -83,7 +90,7 @@
     document.getElementById('deliveries-count-badge').textContent = `${report.deliveries.length} registros`;
     const tbody = document.getElementById('table-deliveries');
     if (report.deliveries.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#94a3b8;">Sin entregas registradas en este periodo.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#67736d;">Sin entregas registradas en este periodo.</td></tr>';
       return;
     }
 
@@ -92,13 +99,13 @@
       .map(
         (d) => `
       <tr>
-        <td style="font-family:monospace;">${d.id}</td>
+        <td style="font-family:monospace;">${escapeHtml(d.id)}</td>
         <td>${new Date(d.deliveredAt).toLocaleString('es-MX')}</td>
-        <td><strong>${d.vehicleId}</strong><br/><span style="color:#94a3b8;font-size:0.72rem;">${d.vehicleName}</span></td>
-        <td><span class="pill pill-${d.materialType}">${d.materialType}</span></td>
+        <td><strong>${escapeHtml(d.vehicleId)}</strong><br/><span style="color:#67736d;font-size:0.72rem;">${escapeHtml(d.vehicleName)}</span></td>
+        <td><span class="pill">${escapeHtml(d.materialType)}</span></td>
         <td><strong>${d.quantityTons.toLocaleString('es-MX')} t</strong></td>
-        <td>${d.originZone}</td>
-        <td>${d.destinationZone}</td>
+        <td>${escapeHtml(d.originZone)}</td>
+        <td>${escapeHtml(d.destinationZone)}</td>
       </tr>`
       )
       .join('');
@@ -107,7 +114,7 @@
   function renderTimelineChart(timeline) {
     const box = document.getElementById('chart-timeline');
     if (!timeline || timeline.length === 0) {
-      box.innerHTML = '<div style="color:#94a3b8;padding:30px;text-align:center;">Sin datos en el periodo seleccionado.</div>';
+      box.innerHTML = '<div style="color:#67736d;padding:30px;text-align:center;">Sin datos en el periodo seleccionado.</div>';
       return;
     }
 
@@ -120,8 +127,8 @@
     const plotH = height - padTop - padBottom;
 
     const maxVal = Math.max(...timeline.map((t) => t.totalTons), 1);
-    const barGap = 10;
-    const barW = Math.max(18, Math.min(54, (plotW - barGap * (timeline.length - 1)) / timeline.length));
+    const barGap = timeline.length > 12 ? 3 : 10;
+    const barW = Math.max(4, Math.min(54, (plotW - barGap * (timeline.length - 1)) / timeline.length));
 
     const bars = timeline
       .map((item, i) => {
@@ -130,19 +137,19 @@
         const y = padTop + (plotH - h);
         return `
         <g>
-          <rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="4" fill="#38bdf8" opacity="0.88" />
-          <text x="${x + barW / 2}" y="${y - 5}" text-anchor="middle" fill="#e2e8f0" font-size="10" font-weight="700">${Math.round(item.totalTons)}</text>
-          <text x="${x + barW / 2}" y="${height - 12}" text-anchor="middle" fill="#94a3b8" font-size="10">${item.label}</text>
+           <rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="2" fill="#a85230" opacity="0.84" />
+           ${timeline.length <= 12 ? `<text x="${x + barW / 2}" y="${y - 5}" text-anchor="middle" fill="#20322d" font-size="10" font-weight="700">${Math.round(item.totalTons)}</text>` : ''}
+           ${timeline.length <= 12 || i % 5 === 0 ? `<text x="${x + barW / 2}" y="${height - 12}" text-anchor="middle" fill="#67736d" font-size="10">${escapeHtml(item.label)}</text>` : ''}
         </g>`;
       })
       .join('');
 
     box.innerHTML = `
       <svg viewBox="0 0 ${width} ${height}" style="width:100%;height:auto;">
-        <line x1="${padLeft}" y1="${padTop}" x2="${padLeft}" y2="${padTop + plotH}" stroke="#334155" />
-        <line x1="${padLeft}" y1="${padTop + plotH}" x2="${width - 10}" y2="${padTop + plotH}" stroke="#334155" />
-        <text x="8" y="${padTop + 8}" fill="#94a3b8" font-size="10">${Math.round(maxVal)}t</text>
-        <text x="16" y="${padTop + plotH}" fill="#94a3b8" font-size="10">0t</text>
+         <line x1="${padLeft}" y1="${padTop}" x2="${padLeft}" y2="${padTop + plotH}" stroke="#d9dfd5" />
+         <line x1="${padLeft}" y1="${padTop + plotH}" x2="${width - 10}" y2="${padTop + plotH}" stroke="#d9dfd5" />
+         <text x="8" y="${padTop + 8}" fill="#67736d" font-size="10">${Math.round(maxVal)}t</text>
+         <text x="16" y="${padTop + plotH}" fill="#67736d" font-size="10">0t</text>
         ${bars}
       </svg>`;
   }
@@ -154,11 +161,11 @@
         (m) => `
       <div class="bar-item">
         <div class="bar-top">
-          <span><strong>${m.materialType}</strong> (${m.tripCount} viajes)</span>
+           <span><strong>${escapeHtml(m.materialType)}</strong> (${m.tripCount} viajes)</span>
           <span><b>${m.totalTons.toLocaleString('es-MX')} t</b> · ${m.sharePercent}%</span>
         </div>
         <div class="bar-track">
-          <div class="bar-fill" style="width:${Math.max(m.sharePercent, m.totalTons > 0 ? 3 : 0)}%;background:${MATERIAL_COLORS[m.materialType] || '#38bdf8'};"></div>
+           <div class="bar-fill" style="width:${Math.min(100, Math.max(m.sharePercent, m.totalTons > 0 ? 3 : 0))}%;background:${MATERIAL_COLORS[m.materialType] || '#245c4d'};"></div>
         </div>
       </div>`
       )
@@ -169,8 +176,8 @@
       .map(
         (d) => `
       <div class="dest-chip">
-        <div style="color:#94a3b8;font-size:0.72rem;">Destino</div>
-        <strong>${d.destinationZone}</strong>
+         <div style="color:#67736d;font-size:0.72rem;">Destino</div>
+         <strong>${escapeHtml(d.destinationZone)}</strong>
         <div>${d.totalTons.toLocaleString('es-MX')} t · ${d.tripCount} viajes</div>
       </div>`
       )
@@ -178,31 +185,35 @@
   }
 
   function renderCongestionReport(report) {
-    document.getElementById('congestion-report-title').textContent =
-      `Congestiones y Condiciones · ${report.periodLabel}`;
+    const period = { day: 'Últimas 24 horas', week: 'Últimos 7 días', month: 'Últimos 30 días' }[currentPeriod];
+    document.getElementById('congestion-report-title').textContent = 'Congestiones';
     document.getElementById('congestion-report-sub').textContent =
-      `${report.totalEvents} eventos (${report.activeEvents} activas, ${report.resolvedEvents} resueltas) · Demora promedio: ${report.averageDelaySec}s · Prom. vehículos: ${report.averageVehiclesInvolved}`;
+      `${period} · ${report.totalEvents} eventos · Demora promedio ${report.averageDelaySec} s`;
 
     // Hallazgos preventivos
     const insightsUl = document.getElementById('preventive-insights-list');
-    insightsUl.innerHTML = report.preventiveInsights.map((i) => `<li>${i}</li>`).join('');
+    insightsUl.replaceChildren(...report.preventiveInsights.map((insight) => {
+      const item = document.createElement('li');
+      item.textContent = insight;
+      return item;
+    }));
 
     // Zonas
     const zonesBox = document.getElementById('chart-zones');
     const maxZone = Math.max(...report.byZone.map((z) => z.count), 1);
     zonesBox.innerHTML =
       report.byZone.length === 0
-        ? '<div style="color:#94a3b8;">Sin congestiones en este periodo.</div>'
+         ? '<div style="color:#67736d;">Sin congestiones en este periodo.</div>'
         : report.byZone
             .map(
               (z) => `
           <div class="bar-item">
             <div class="bar-top">
-              <span><strong>${z.zone}</strong> (pendiente ${z.avgSlopePercent}%)</span>
+               <span><strong>${escapeHtml(z.zone)}</strong> (pendiente ${z.avgSlopePercent}%)</span>
               <span><b>${z.count} eventos</b> · demora ${z.avgDelaySec}s</span>
             </div>
             <div class="bar-track">
-              <div class="bar-fill" style="width:${Math.round((z.count / maxZone) * 100)}%;background:#ef4444;"></div>
+               <div class="bar-fill" style="width:${Math.round((z.count / maxZone) * 100)}%;background:#a85230;"></div>
             </div>
           </div>`
             )
@@ -231,7 +242,7 @@
             ? '<div>Sin semáforos asociados</div>'
             : report.byTrafficLight
                 .slice(0, 4)
-                .map((l) => `<div><b>${l.trafficLightId}</b>: ${l.count} ev. (${l.redLightSharePercent}% en ROJO)</div>`)
+                 .map((l) => `<div><b>${escapeHtml(l.trafficLightId)}</b>: ${l.count} ev. (${l.redLightSharePercent}% en ROJO)</div>`)
                 .join('')
         }
       </div>
@@ -252,7 +263,7 @@
     const tbody = document.getElementById('table-congestions');
     if (report.events.length === 0) {
       tbody.innerHTML =
-        '<tr><td colspan="7" style="text-align:center;color:#94a3b8;">No se registran congestiones con los filtros seleccionados.</td></tr>';
+        '<tr><td colspan="7" style="text-align:center;color:#67736d;">No se registran congestiones con los filtros seleccionados.</td></tr>';
       return;
     }
 
@@ -261,12 +272,12 @@
         (e) => `
       <tr>
         <td>${new Date(e.detectedAt).toLocaleString('es-MX')}</td>
-        <td><strong>${e.zone}</strong><br/><span style="color:#94a3b8;font-size:0.72rem;">${e.trafficLightId || 'Sin semáforo'}</span></td>
-        <td><span class="pill pill-${e.severity}">${e.severity}</span></td>
-        <td><span class="pill pill-${e.status}">${e.status}</span></td>
-        <td><b>${e.vehicleCount}</b> (${e.vehicleIds.join(', ')})<br/><span style="color:#94a3b8;font-size:0.72rem;">${e.averageSpeedKmh} km/h · ${e.estimatedDelaySec}s</span></td>
-        <td>Luz: <b>${e.conditions.trafficLightColor}</b> (${e.conditions.trafficLightMode})<br/>Turno: ${e.conditions.shift} · Pend.: ${e.conditions.roadSlopePercent}%</td>
-        <td>${e.conditions.primaryCause}<br/><span style="color:#fde68a;font-size:0.73rem;">💡 ${e.conditions.preventiveRecommendation}</span></td>
+        <td><strong>${escapeHtml(e.zone)}</strong><br/><span style="color:#67736d;font-size:0.72rem;">${escapeHtml(e.trafficLightId || 'Sin semáforo')}</span></td>
+        <td><span class="pill pill-${escapeHtml(e.severity)}">${escapeHtml(e.severity)}</span></td>
+        <td><span class="pill pill-${escapeHtml(e.status)}">${escapeHtml(e.status)}</span></td>
+        <td><b>${e.vehicleCount}</b> (${escapeHtml(e.vehicleIds.join(', '))})<br/><span style="color:#67736d;font-size:0.72rem;">${e.averageSpeedKmh} km/h · ${e.estimatedDelaySec}s</span></td>
+        <td>Luz: <b>${escapeHtml(e.conditions.trafficLightColor)}</b> (${escapeHtml(e.conditions.trafficLightMode)})<br/>Turno: ${escapeHtml(e.conditions.shift)} · Pend.: ${e.conditions.roadSlopePercent}%</td>
+        <td>${escapeHtml(e.conditions.primaryCause)}<br/><span style="color:#245c4d;font-size:0.73rem;">💡 ${escapeHtml(e.conditions.preventiveRecommendation)}</span></td>
       </tr>`
       )
       .join('');
@@ -276,6 +287,8 @@
     const material = document.getElementById('material-filter').value;
     const params = new URLSearchParams({ period: currentPeriod, format });
     if (kind === 'materials' && material) params.set('material', material);
+    const severity = document.getElementById('severity-filter').value;
+    if (kind === 'congestions' && severity) params.set('severity', severity);
     const url = `${cfg.reportApiBase}/api/reports/${kind}/export?${params}`;
     // El token viaja en la cabecera Authorization: se descarga con fetch y se guarda como archivo.
     MVTSAuth.fetch(url)
@@ -297,6 +310,19 @@
       btn.classList.add('active');
       currentPeriod = btn.dataset.period;
       loadAllReports();
+    });
+  });
+
+  document.querySelectorAll('.report-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const materials = btn.dataset.report === 'materials';
+      document.getElementById('material-view').hidden = !materials;
+      document.getElementById('traffic-view').hidden = materials;
+      document.querySelectorAll('.report-tab').forEach((tab) => {
+        const active = tab === btn;
+        tab.classList.toggle('is-active', active);
+        tab.setAttribute('aria-selected', String(active));
+      });
     });
   });
 

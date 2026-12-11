@@ -30,6 +30,10 @@ npm run start:all
 
 En la computadora de demostración, confía temporalmente en `certs/ca.crt` para
 que el navegador acepte `https://localhost:4100` y `https://localhost:4200`.
+El mapa del operador usa Leaflet servido localmente y teselas de OpenStreetMap
+(requieren Internet). Las rutas y posiciones son simuladas y se proyectan de
+forma ilustrativa sobre un distrito minero; no corresponden a GPS ni a vías
+reales. Si las teselas no cargan, los marcadores y rutas siguen disponibles.
 Para utilizar otro host, indica `MVTS_CERT_DNS` o `MVTS_CERT_IPS` **antes** de
 generar los certificados y `MVTS_PUBLIC_HOSTS` al arrancar. Si se requiere
 otro host y ya existe el material, genera una CA nueva en un directorio nuevo

@@ -54,14 +54,17 @@ export async function startStaticWebApp(options: StaticWebAppOptions, web: WebSe
   app.disable('x-powered-by');
 
   const connectScheme = web.secure ? 'https: wss:' : 'http: ws:';
+  // Solo la vista cartográfica consume teselas remotas; Leaflet se sirve localmente.
+  const tileSource = options.role === 'operator' ? ' https://tile.openstreetmap.org' : '';
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
-    res.setHeader('Referrer-Policy', 'no-referrer');
+    // OpenStreetMap requiere conocer el origen de las solicitudes de teselas.
+    res.setHeader('Referrer-Policy', options.role === 'operator' ? 'strict-origin-when-cross-origin' : 'no-referrer');
     res.setHeader(
       'Content-Security-Policy',
       `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; ` +
-      `img-src 'self' data:; connect-src 'self' ${connectScheme}; frame-ancestors 'none'; base-uri 'none'`
+      `img-src 'self' data:${tileSource}; connect-src 'self' ${connectScheme}; frame-ancestors 'none'; base-uri 'none'`
     );
     next();
   });
@@ -118,6 +121,9 @@ export async function startStaticWebApp(options: StaticWebAppOptions, web: WebSe
   });
 
   app.use('/shared', express.static(sharedWebDir));
+  if (options.role === 'operator') {
+    app.use('/vendor/leaflet', express.static(path.resolve(__dirname, '../../../node_modules/leaflet/dist')));
+  }
   app.use(express.static(options.staticDir));
 
   const server = web.createServer(app, options.identity);

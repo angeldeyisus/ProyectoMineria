@@ -1,254 +1,125 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="es">
   <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>MVTS · Centro de Control (PC Operador)</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f5f3ed" />
+    <meta name="description" content="Mapa operativo en vivo de la mina simulada MVTS." />
+    <title>MVTS · Operación minera en vivo</title>
+    <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <header class="topbar">
-      <div class="brand">
-        <div class="brand-badge">MVTS</div>
-        <div>
-          <h1>Map View Traffic System · Centro de Control</h1>
-          <p class="subtitle">Estación Central de Monitoreo y Despacho Minero en Tiempo Real</p>
-        </div>
+    <a class="skip-link" href="#main-content">Ir al mapa</a>
+    <header class="site-header">
+      <div class="brand" aria-label="MVTS Minera">
+        <span class="brand-mark" aria-hidden="true">M<span>·</span></span>
+        <span class="brand-name">MVTS <small>/ MINERA</small></span>
       </div>
-
-      <div class="topbar-actions">
-        <div id="ws-status" class="status-pill status-connecting">
-          <span class="dot"></span>
-          <span id="ws-status-text">Conectando al monitoreo...</span>
-        </div>
-        <button id="btn-refresh-rest" class="btn btn-secondary" title="Actualiza la ubicación de camiones y el estado de los semáforos">
-          ↻ Actualizar mapa
-        </button>
-        <a id="link-managerial" class="btn btn-primary" href="http://localhost:4200" target="_blank" rel="noopener">
-          📊 Visor Gerencial ↗
-        </a>
-      </div>
+      <div class="header-center"><span class="header-separator"></span> Centro de operación</div>
+      <nav class="header-actions" aria-label="Navegación principal">
+        <span id="ws-status" class="live-state is-connecting"><span class="live-dot"></span><span id="ws-status-text">Conectando…</span></span>
+        <a id="link-managerial" class="nav-link" href="http://localhost:4200">Ver reportes <span aria-hidden="true">↗</span></a>
+      </nav>
     </header>
 
-    <!-- Banner push de advertencias de congestión en tiempo real -->
-    <section id="alert-banner" class="alert-banner hidden" role="alert">
-      <div class="alert-banner-content">
-        <div class="alert-icon">⚠</div>
-        <div>
-          <strong id="alert-banner-title">ADVERTENCIA DE CONGESTIÓN DETECTADA</strong>
-          <p id="alert-banner-detail"></p>
+    <main id="main-content" class="app-layout">
+      <section class="map-workspace" aria-labelledby="map-title">
+        <div id="mine-map" class="mine-map" role="application" aria-label="Mapa interactivo de la operación minera"></div>
+        <div class="map-heading">
+          <div class="eyebrow"><span class="eyebrow-line"></span> CONTROL DE CAMPO <span class="eyebrow-index">01 / 02</span></div>
+          <h1 id="map-title">La mina, <em>en movimiento.</em></h1>
+          <p>Ubica cada camión. Anticipa cada cruce.</p>
         </div>
-      </div>
-      <div class="alert-banner-actions">
-        <button id="alert-banner-clear-light" class="btn btn-success btn-sm">
-          🟢 Cambiar Semáforo a VERDE
-        </button>
-        <button id="alert-banner-dismiss" class="btn btn-ghost btn-sm">Ocultar</button>
-      </div>
-    </section>
-
-    <!-- Strip de KPIs operacionales -->
-    <section class="kpi-strip">
-      <article class="kpi-card">
-        <span class="kpi-label">Vehículos en Tránsito</span>
-        <strong id="kpi-vehicles" class="kpi-value">0</strong>
-        <span id="kpi-vehicles-sub" class="kpi-sub">Telemetría MQTT en vivo</span>
-      </article>
-      <article class="kpi-card">
-        <span class="kpi-label">En Espera / Detenidos</span>
-        <strong id="kpi-stopped" class="kpi-value text-amber">0</strong>
-        <span class="kpi-sub">Frente a semáforo o cola</span>
-      </article>
-      <article class="kpi-card">
-        <span class="kpi-label">Semáforos conectados</span>
-        <strong id="kpi-lights" class="kpi-value text-emerald">0 / 5</strong>
-        <span id="kpi-lights-sub" class="kpi-sub">Controladores conectados</span>
-      </article>
-      <article class="kpi-card">
-        <span class="kpi-label">Congestiones Activas</span>
-        <strong id="kpi-congestions" class="kpi-value text-red">0</strong>
-        <span class="kpi-sub">Alertas en tiempo real</span>
-      </article>
-      <article class="kpi-card">
-        <span class="kpi-label">Material entregado</span>
-        <strong id="kpi-deliveries" class="kpi-value text-cyan">0 t</strong>
-        <span id="kpi-deliveries-sub" class="kpi-sub">0 viajes reportados</span>
-      </article>
-    </section>
-
-    <!-- Layout Principal: Mapa + Panel de Control -->
-    <main class="workspace">
-        <!-- Columna izquierda: Mapa interactivo + monitor técnico opcional -->
-      <section class="left-column">
-        <div class="panel map-panel">
-          <div class="panel-header">
-            <div>
-              <h2>Mapa Topográfico Operacional de la Mina</h2>
-              <span class="panel-caption">Haz clic en cualquier semáforo para control remoto o en un camión para inspeccionar telemetría</span>
-            </div>
-            <div class="map-legend">
-              <span class="legend-item"><i class="swatch swatch-green"></i>Verde</span>
-              <span class="legend-item"><i class="swatch swatch-yellow"></i>Amarillo</span>
-              <span class="legend-item"><i class="swatch swatch-red"></i>Rojo</span>
-              <span class="legend-item"><i class="swatch swatch-truck"></i>Cargado</span>
-              <span class="legend-item"><i class="swatch swatch-empty"></i>Retorno</span>
-            </div>
-          </div>
-
-          <div class="map-container">
-            <svg id="mine-map" viewBox="0 0 1000 640" preserveAspectRatio="xMidYMid meet">
-              <defs>
-                <pattern id="grid-pattern" width="40" height="40" patternUnits="userSpaceOnUse">
-                  <path d="M 40 0 L 0 0 0 40" fill="none" stroke="rgba(148, 163, 184, 0.08)" stroke-width="1" />
-                </pattern>
-                <radialGradient id="pit-grad" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stop-color="#451a03" stop-opacity="0.55" />
-                  <stop offset="65%" stop-color="#78350f" stop-opacity="0.22" />
-                  <stop offset="100%" stop-color="#78350f" stop-opacity="0" />
-                </radialGradient>
-                <filter id="glow-red" x="-50%" y="-50%" width="200%" height="200%">
-                  <feGaussianBlur stdDeviation="4" result="blur" />
-                  <feMerge>
-                    <feMergeNode in="blur" />
-                    <feMergeNode in="SourceGraphic" />
-                  </feMerge>
-                </filter>
-                <filter id="glow-green" x="-50%" y="-50%" width="200%" height="200%">
-                  <feGaussianBlur stdDeviation="4" result="blur" />
-                  <feMerge>
-                    <feMergeNode in="blur" />
-                    <feMergeNode in="SourceGraphic" />
-                  </feMerge>
-                </filter>
-              </defs>
-
-              <!-- Fondo topográfico y cuadrícula -->
-              <rect width="1000" height="640" fill="#0b1220" />
-              <rect width="1000" height="640" fill="url(#grid-pattern)" />
-
-              <!-- Curvas de nivel de tajos abiertos -->
-              <g class="topo-contours">
-                <ellipse cx="115" cy="130" rx="115" ry="88" fill="url(#pit-grad)" />
-                <ellipse cx="115" cy="130" rx="88" ry="64" fill="none" stroke="rgba(245,158,11,0.2)" stroke-dasharray="4 4" />
-                <ellipse cx="115" cy="130" rx="58" ry="42" fill="none" stroke="rgba(245,158,11,0.28)" />
-
-                <ellipse cx="100" cy="325" rx="95" ry="78" fill="url(#pit-grad)" />
-                <ellipse cx="100" cy="325" rx="64" ry="52" fill="none" stroke="rgba(245,158,11,0.22)" stroke-dasharray="4 4" />
-
-                <ellipse cx="130" cy="520" rx="115" ry="84" fill="url(#pit-grad)" />
-                <ellipse cx="130" cy="520" rx="82" ry="58" fill="none" stroke="rgba(245,158,11,0.22)" stroke-dasharray="4 4" />
-                <ellipse cx="130" cy="520" rx="52" ry="36" fill="none" stroke="rgba(245,158,11,0.3)" />
-
-                <!-- Área Planta Chancadora y Botadero -->
-                <rect x="822" y="108" width="148" height="114" rx="12" fill="rgba(14,165,233,0.08)" stroke="rgba(56,189,248,0.35)" stroke-dasharray="5 3" />
-                <rect x="822" y="432" width="148" height="114" rx="12" fill="rgba(168,85,247,0.08)" stroke="rgba(192,132,252,0.35)" stroke-dasharray="5 3" />
-              </g>
-
-              <!-- Capas dinámicas renderizadas por app.js -->
-              <g id="layer-roads"></g>
-              <g id="layer-congestions"></g>
-              <g id="layer-nodes"></g>
-              <g id="layer-traffic-lights"></g>
-              <g id="layer-vehicles"></g>
-            </svg>
-          </div>
-
-          <!-- Inspector contextual del elemento seleccionado -->
-          <div id="map-inspector" class="inspector-bar">
-            <span class="inspector-hint">Selecciona un semáforo o vehículo en el mapa para ver detalles en vivo y acciones rápidas.</span>
+        <div class="map-tools" aria-label="Herramientas del mapa">
+          <button id="btn-center-map" class="map-tool" type="button" title="Volver a la vista completa" aria-label="Ver toda la mina">⌗</button>
+          <button id="btn-refresh-rest" class="map-tool" type="button" title="Actualizar posiciones y semáforos" aria-label="Actualizar mapa">↻</button>
+        </div>
+        <div class="map-foot">
+          <span class="map-disclaimer">Proyección ilustrativa · No es GPS real</span>
+          <div class="map-legend" aria-label="Leyenda del mapa">
+            <span><i class="legend-dot is-truck"></i>Camión</span>
+            <span><i class="legend-dot is-light"></i>Semáforo</span>
+            <span><i class="legend-dot is-alert"></i>Congestión</span>
           </div>
         </div>
+        <div id="map-tile-warning" class="tile-warning" role="status" hidden>Sin mapa base: revisa tu conexión a Internet. Los vehículos y rutas siguen visibles.</div>
+      </section>
 
-        <details class="panel protocol-panel">
-          <summary>Detalles técnicos de comunicación <span class="panel-caption">Opcional · MQTT, TCP, gRPC, WebSocket y REST</span></summary>
-          <div class="protocol-content">
-            <div class="panel-header">
-              <div>
-                <h2>Monitor de Estrategias de Comunicación Distribuida</h2>
-                <span class="panel-caption">Flujo real de mensajes entre nodos por protocolo</span>
-              </div>
-              <div class="protocol-counters">
-                <span class="proto-badge proto-MQTT">MQTT: <b id="cnt-MQTT">0</b></span>
-                <span class="proto-badge proto-TCP">TCP: <b id="cnt-TCP">0</b></span>
-                <span class="proto-badge proto-gRPC">gRPC: <b id="cnt-gRPC">0</b></span>
-                <span class="proto-badge proto-WebSocket">WS: <b id="cnt-WebSocket">0</b></span>
-                <span class="proto-badge proto-REST">REST: <b id="cnt-REST">0</b></span>
-              </div>
+      <aside class="operations" aria-label="Estado de la operación">
+        <div class="operations-heading">
+          <div>
+            <div class="eyebrow">PANORAMA ACTUAL <span class="eyebrow-index">EN VIVO</span></div>
+            <h2>En terreno<span class="title-period">.</span></h2>
+          </div>
+          <span class="time-label" id="last-update">Esperando datos</span>
+        </div>
+
+        <div class="pulse-stats" aria-label="Resumen en tiempo real">
+          <div class="pulse-stat"><strong id="kpi-vehicles">—</strong><span>Camiones<br />activos</span></div>
+          <div class="pulse-stat"><strong id="kpi-lights">—</strong><span>Semáforos<br />conectados</span></div>
+          <div class="pulse-stat is-alert"><strong id="kpi-congestions">—</strong><span>Alertas<br />activas</span></div>
+        </div>
+
+        <section class="feed-section" aria-labelledby="alert-title">
+          <div class="section-topline"><h3 id="alert-title">Lo que importa ahora</h3><span id="alert-count" class="section-count">ALERTAS</span></div>
+          <div id="congestions-list" class="alerts-list" aria-live="polite">
+            <p class="empty-state">Preparando la operación…</p>
+          </div>
+          <button id="alerts-more" class="more-alerts" type="button" hidden></button>
+        </section>
+
+        <section class="feed-section fleet-section" aria-labelledby="fleet-title">
+          <div class="section-topline"><h3 id="fleet-title">Explorar la mina</h3></div>
+          <div class="view-tabs" role="tablist" aria-label="Elementos del mapa">
+            <button class="view-tab is-active" type="button" data-tab="vehicles" role="tab" aria-selected="true">Camiones <span id="vehicle-count">0</span></button>
+            <button class="view-tab" type="button" data-tab="lights" role="tab" aria-selected="false">Semáforos <span id="light-count">0</span></button>
+          </div>
+          <div id="vehicles-list" class="item-list" role="tabpanel"></div>
+          <div id="traffic-lights-list" class="item-list" role="tabpanel" hidden></div>
+        </section>
+
+        <section id="map-inspector" class="inspector" aria-live="polite">
+          <div class="inspector-idle"><span class="inspector-icon">⌖</span><span>Selecciona un punto en el mapa para ver detalles y tomar acción.</span></div>
+        </section>
+
+        <details class="technical-section">
+          <summary>Ver actividad de comunicaciones <span aria-hidden="true">↗</span></summary>
+          <div class="tech-inner">
+            <div class="tech-options">
+              <label for="command-channel">Canal para órdenes</label>
+              <select id="command-channel">
+                <option value="REST">REST → controlador</option>
+                <option value="WS_GRPC">WebSocket → gRPC → controlador</option>
+              </select>
+            </div>
+            <div class="protocol-counters" aria-label="Mensajes por protocolo">
+              <span>MQTT <b id="cnt-MQTT">0</b></span><span>TCP <b id="cnt-TCP">0</b></span>
+              <span>gRPC <b id="cnt-gRPC">0</b></span><span>WS <b id="cnt-WebSocket">0</b></span>
+              <span>REST <b id="cnt-REST">0</b></span>
             </div>
             <div id="protocol-feed" class="protocol-feed"></div>
           </div>
         </details>
-      </section>
-
-      <!-- Columna derecha: Control Semáforos + Alertas + Flota/Entregas -->
-      <aside class="right-column">
-        <!-- Control Remoto de Semáforos -->
-        <div class="panel">
-          <div class="panel-header">
-            <div>
-              <h2>Control de Semáforos (Estación Central)</h2>
-              <span class="panel-caption">Intervención remota ante congestiones o eventualidades</span>
-            </div>
-          </div>
-
-          <details class="channel-options">
-            <summary>Opciones técnicas de envío (opcional)</summary>
-            <div class="channel-selector">
-              <label for="command-channel">Canal de orden:</label>
-              <select id="command-channel">
-                <option value="REST">REST → Gestor Semáforos → TCP</option>
-                <option value="WS_GRPC">WebSocket → gRPC → Gestor Semáforos → TCP</option>
-              </select>
-            </div>
-          </details>
-
-          <div id="traffic-lights-list" class="lights-list"></div>
-        </div>
-
-        <!-- Alertas de Congestión -->
-        <div class="panel">
-          <div class="panel-header">
-            <div>
-              <h2>Alertas de Congestión de Tráfico</h2>
-              <span class="panel-caption">Avisos en tiempo real y registro de condiciones</span>
-            </div>
-          </div>
-          <div id="congestions-list" class="alerts-list">
-            <div class="empty-state">Sin congestiones activas. Tránsito fluyendo normalmente.</div>
-          </div>
-        </div>
-
-        <!-- Flota y Entregas Recientes -->
-        <div class="panel">
-          <div class="panel-header tabs-header">
-            <button class="tab-btn active" data-tab="fleet">Flota en Mapa</button>
-            <button class="tab-btn" data-tab="deliveries">Entregas de material</button>
-          </div>
-          <div id="tab-fleet" class="tab-content active">
-            <div id="vehicles-list" class="compact-list"></div>
-          </div>
-          <div id="tab-deliveries" class="tab-content">
-            <div id="deliveries-list" class="compact-list"></div>
-          </div>
-        </div>
       </aside>
     </main>
 
     <dialog id="confirm-light-dialog" class="confirm-dialog" aria-labelledby="confirm-light-title" aria-describedby="confirm-light-detail">
       <form method="dialog">
-        <h2 id="confirm-light-title">Confirmar orden al semáforo</h2>
+        <div class="eyebrow">CAMBIO DE SEÑAL</div>
+        <h2 id="confirm-light-title">Confirmar orden</h2>
         <p id="confirm-light-detail"></p>
-        <p class="confirm-hint">La orden se enviará al controlador. El cambio solo se considerará aplicado cuando este lo confirme.</p>
+        <p class="confirm-hint">Solo se actualizará cuando el controlador confirme el cambio.</p>
         <div class="confirm-actions">
-          <button class="btn btn-secondary" value="cancel">Cancelar</button>
-          <button class="btn btn-primary" value="confirm">Confirmar orden</button>
+          <button class="button button-quiet" value="cancel">Cancelar</button>
+          <button class="button button-primary" value="confirm">Enviar orden</button>
         </div>
       </form>
     </dialog>
     <div id="toast-container" class="toast-container" role="status" aria-live="polite"></div>
-
     <script src="/config.js"></script>
     <script src="/shared/auth.js"></script>
+    <script src="/vendor/leaflet/leaflet.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

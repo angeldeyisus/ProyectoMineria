@@ -303,9 +303,13 @@ export class ReportGenerationService {
     });
   }
 
-  public exportCongestionReport(period: ReportPeriod, format: ExportFormat): ExportedArtifact {
+  public exportCongestionReport(
+    period: ReportPeriod,
+    format: ExportFormat,
+    filters?: { zone?: string; severity?: CongestionSeverity }
+  ): ExportedArtifact {
     const exporter = this.getExporter(format);
-    const report = this.generateCongestionReport(period);
+    const report = this.generateCongestionReport(period, filters);
     const rows = report.events.map((e) => ({
       id_evento: e.id,
       fecha_deteccion: e.detectedAt,
