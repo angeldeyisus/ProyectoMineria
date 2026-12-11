@@ -19,10 +19,10 @@
       <div class="topbar-actions">
         <div id="ws-status" class="status-pill status-connecting">
           <span class="dot"></span>
-          <span id="ws-status-text">Conectando WebSocket...</span>
+          <span id="ws-status-text">Conectando al monitoreo...</span>
         </div>
-        <button id="btn-refresh-rest" class="btn btn-secondary" title="Solicita ubicación de camiones vía REST GET /api/vehicles">
-          ↻ Sincronizar REST
+        <button id="btn-refresh-rest" class="btn btn-secondary" title="Actualiza la ubicación de camiones y el estado de los semáforos">
+          ↻ Actualizar mapa
         </button>
         <a id="link-managerial" class="btn btn-primary" href="http://localhost:4200" target="_blank" rel="noopener">
           📊 Visor Gerencial ↗
@@ -60,17 +60,17 @@
         <span class="kpi-sub">Frente a semáforo o cola</span>
       </article>
       <article class="kpi-card">
-        <span class="kpi-label">Semáforos Activos (TCP)</span>
+        <span class="kpi-label">Semáforos conectados</span>
         <strong id="kpi-lights" class="kpi-value text-emerald">0 / 5</strong>
-        <span id="kpi-lights-sub" class="kpi-sub">Enlace Wi-Fi / Radio</span>
+        <span id="kpi-lights-sub" class="kpi-sub">Controladores conectados</span>
       </article>
       <article class="kpi-card">
         <span class="kpi-label">Congestiones Activas</span>
         <strong id="kpi-congestions" class="kpi-value text-red">0</strong>
-        <span class="kpi-sub">Motor de Alertas WS</span>
+        <span class="kpi-sub">Alertas en tiempo real</span>
       </article>
       <article class="kpi-card">
-        <span class="kpi-label">Entregas Sesión (gRPC)</span>
+        <span class="kpi-label">Material entregado</span>
         <strong id="kpi-deliveries" class="kpi-value text-cyan">0 t</strong>
         <span id="kpi-deliveries-sub" class="kpi-sub">0 viajes reportados</span>
       </article>
@@ -78,7 +78,7 @@
 
     <!-- Layout Principal: Mapa + Panel de Control -->
     <main class="workspace">
-      <!-- Columna izquierda: Mapa interactivo + Monitor de protocolos -->
+        <!-- Columna izquierda: Mapa interactivo + monitor técnico opcional -->
       <section class="left-column">
         <div class="panel map-panel">
           <div class="panel-header">
@@ -159,23 +159,25 @@
           </div>
         </div>
 
-        <!-- Monitor en vivo de las 5 estrategias de comunicación -->
-        <div class="panel protocol-panel">
-          <div class="panel-header">
-            <div>
-              <h2>Monitor de Estrategias de Comunicación Distribuida</h2>
-              <span class="panel-caption">Flujo real de mensajes entre nodos por protocolo</span>
+        <details class="panel protocol-panel">
+          <summary>Detalles técnicos de comunicación <span class="panel-caption">Opcional · MQTT, TCP, gRPC, WebSocket y REST</span></summary>
+          <div class="protocol-content">
+            <div class="panel-header">
+              <div>
+                <h2>Monitor de Estrategias de Comunicación Distribuida</h2>
+                <span class="panel-caption">Flujo real de mensajes entre nodos por protocolo</span>
+              </div>
+              <div class="protocol-counters">
+                <span class="proto-badge proto-MQTT">MQTT: <b id="cnt-MQTT">0</b></span>
+                <span class="proto-badge proto-TCP">TCP: <b id="cnt-TCP">0</b></span>
+                <span class="proto-badge proto-gRPC">gRPC: <b id="cnt-gRPC">0</b></span>
+                <span class="proto-badge proto-WebSocket">WS: <b id="cnt-WebSocket">0</b></span>
+                <span class="proto-badge proto-REST">REST: <b id="cnt-REST">0</b></span>
+              </div>
             </div>
-            <div class="protocol-counters">
-              <span class="proto-badge proto-MQTT">MQTT: <b id="cnt-MQTT">0</b></span>
-              <span class="proto-badge proto-TCP">TCP: <b id="cnt-TCP">0</b></span>
-              <span class="proto-badge proto-gRPC">gRPC: <b id="cnt-gRPC">0</b></span>
-              <span class="proto-badge proto-WebSocket">WS: <b id="cnt-WebSocket">0</b></span>
-              <span class="proto-badge proto-REST">REST: <b id="cnt-REST">0</b></span>
-            </div>
+            <div id="protocol-feed" class="protocol-feed"></div>
           </div>
-          <div id="protocol-feed" class="protocol-feed"></div>
-        </div>
+        </details>
       </section>
 
       <!-- Columna derecha: Control Semáforos + Alertas + Flota/Entregas -->
@@ -189,13 +191,16 @@
             </div>
           </div>
 
-          <div class="channel-selector">
-            <label for="command-channel">Canal de orden:</label>
-            <select id="command-channel">
-              <option value="REST">REST → Gestor Semáforos → TCP</option>
-              <option value="WS_GRPC">WebSocket → gRPC → Gestor Semáforos → TCP</option>
-            </select>
-          </div>
+          <details class="channel-options">
+            <summary>Opciones técnicas de envío (opcional)</summary>
+            <div class="channel-selector">
+              <label for="command-channel">Canal de orden:</label>
+              <select id="command-channel">
+                <option value="REST">REST → Gestor Semáforos → TCP</option>
+                <option value="WS_GRPC">WebSocket → gRPC → Gestor Semáforos → TCP</option>
+              </select>
+            </div>
+          </details>
 
           <div id="traffic-lights-list" class="lights-list"></div>
         </div>
@@ -205,7 +210,7 @@
           <div class="panel-header">
             <div>
               <h2>Alertas de Congestión de Tráfico</h2>
-              <span class="panel-caption">Push en tiempo real (WebSockets) + Registro de condiciones</span>
+              <span class="panel-caption">Avisos en tiempo real y registro de condiciones</span>
             </div>
           </div>
           <div id="congestions-list" class="alerts-list">
@@ -217,7 +222,7 @@
         <div class="panel">
           <div class="panel-header tabs-header">
             <button class="tab-btn active" data-tab="fleet">Flota en Mapa</button>
-            <button class="tab-btn" data-tab="deliveries">Entregas Material (gRPC)</button>
+            <button class="tab-btn" data-tab="deliveries">Entregas de material</button>
           </div>
           <div id="tab-fleet" class="tab-content active">
             <div id="vehicles-list" class="compact-list"></div>
@@ -229,7 +234,18 @@
       </aside>
     </main>
 
-    <div id="toast-container" class="toast-container"></div>
+    <dialog id="confirm-light-dialog" class="confirm-dialog" aria-labelledby="confirm-light-title" aria-describedby="confirm-light-detail">
+      <form method="dialog">
+        <h2 id="confirm-light-title">Confirmar orden al semáforo</h2>
+        <p id="confirm-light-detail"></p>
+        <p class="confirm-hint">La orden se enviará al controlador. El cambio solo se considerará aplicado cuando este lo confirme.</p>
+        <div class="confirm-actions">
+          <button class="btn btn-secondary" value="cancel">Cancelar</button>
+          <button class="btn btn-primary" value="confirm">Confirmar orden</button>
+        </div>
+      </form>
+    </dialog>
+    <div id="toast-container" class="toast-container" role="status" aria-live="polite"></div>
 
     <script src="/config.js"></script>
     <script src="/shared/auth.js"></script>

@@ -25,6 +25,8 @@
   };
 
   const SVG_NS = 'http://www.w3.org/2000/svg';
+  const COLOR_NAMES = { GREEN: 'verde', YELLOW: 'amarillo', RED: 'rojo' };
+  let confirmingLight = false;
 
   function el(tag, attrs = {}) {
     const node = document.createElementNS(SVG_NS, tag);
@@ -55,12 +57,12 @@
       MVTSAuth.logout(); // sesión expirada
       return;
     }
-    setWsStatus('connecting', 'Conectando WebSocket...');
+    setWsStatus('connecting', 'Conectando al monitoreo...');
     const ws = new WebSocket(cfg.congestionWsUrl, MVTSAuth.wsProtocols());
     state.ws = ws;
 
     ws.addEventListener('open', () => {
-      setWsStatus('connected', 'WebSocket Conectado (En Vivo)');
+      setWsStatus('connected', 'Monitoreo en vivo');
       state.protocolCounts.WebSocket += 1;
       renderProtocolCounts();
     });
@@ -73,7 +75,7 @@
     });
 
     ws.addEventListener('close', () => {
-      setWsStatus('disconnected', 'Reconectando WebSocket...');
+      setWsStatus('disconnected', 'Reconectando al monitoreo...');
       setTimeout(connectWebSocket, 2200);
     });
 
@@ -142,7 +144,7 @@
         state.recentDeliveries.unshift(msg.payload);
         if (state.recentDeliveries.length > 30) state.recentDeliveries.pop();
         showToast(
-          `📦 Entrega gRPC: ${msg.payload.vehicleId} descargó ${msg.payload.quantityTons}t de ${msg.payload.materialType}`
+          `📦 Entrega: ${msg.payload.vehicleId} descargó ${msg.payload.quantityTons}t de ${msg.payload.materialType}`
         );
         renderDeliveriesList();
         renderKpis();
@@ -165,8 +167,43 @@
     }
   }
 
-  // Envío de orden de cambio de semáforo (REST directo o WebSocket -> gRPC -> Gestor Semáforos -> TCP)
+  function confirmTrafficLightCommand(light, color, controlMode) {
+    const dialog = document.getElementById('confirm-light-dialog');
+    const action = controlMode === 'AUTO'
+      ? 'restablecer el ciclo automático'
+      : `cambiar a ${COLOR_NAMES[color]}`;
+    document.getElementById('confirm-light-detail').textContent =
+      `Semáforo ${light.id} (${light.zone}). Estado actual: ${COLOR_NAMES[light.color] || light.color}. Acción: ${action}.`;
+    dialog.returnValue = 'cancel';
+    return new Promise((resolve) => {
+      dialog.addEventListener('close', () => resolve(dialog.returnValue === 'confirm'), { once: true });
+      dialog.showModal();
+    });
+  }
+
+  // Todas las rutas de orden (mapa, lista y alertas) pasan por la misma confirmación.
   async function sendTrafficLightCommand(trafficLightId, color, controlMode = 'MANUAL') {
+    if (confirmingLight) return;
+    const light = state.trafficLights.get(trafficLightId);
+    if (!light || !light.connected) {
+      showToast(`No se puede enviar la orden: ${trafficLightId} está desconectado.`);
+      return;
+    }
+    confirmingLight = true;
+    try {
+      if (!await confirmTrafficLightCommand(light, color, controlMode)) return;
+      if (!state.trafficLights.get(trafficLightId)?.connected) {
+        showToast(`No se envió la orden: ${trafficLightId} se desconectó.`);
+        return;
+      }
+      await dispatchTrafficLightCommand(trafficLightId, color, controlMode);
+    } finally {
+      confirmingLight = false;
+    }
+  }
+
+  // Envío de orden de cambio de semáforo (REST directo o WebSocket -> gRPC -> Gestor Semáforos -> TCP)
+  async function dispatchTrafficLightCommand(trafficLightId, color, controlMode) {
     const channel = document.getElementById('command-channel').value;
     const reason =
       controlMode === 'AUTO'
@@ -186,7 +223,7 @@
           }
         })
       );
-      showToast(`Enviando orden ${trafficLightId} → ${color} vía WebSocket + gRPC + TCP...`);
+      showToast(`Orden enviada a ${trafficLightId}. Esperando confirmación del controlador...`);
       return;
     }
 
@@ -211,7 +248,7 @@
       if (!res.ok) {
         showToast(`Error: ${data.error || 'No se pudo cambiar semáforo'}`);
       } else {
-        showToast(data.message || `Semáforo ${trafficLightId} actualizado (${controlMode})`);
+        showToast(data.message || `Semáforo ${trafficLightId}: orden confirmada.`);
       }
     } catch (err) {
       showToast(`Error de red REST: ${err.message}`);
@@ -253,7 +290,7 @@
       for (const l of lightData.trafficLights || []) state.trafficLights.set(l.id, l);
 
       renderAllDynamic();
-      showToast(`Sincronizado vía REST: ${(vehData.vehicles || []).length} camiones, ${(lightData.trafficLights || []).length} semáforos`);
+      showToast(`Mapa actualizado: ${(vehData.vehicles || []).length} camiones, ${(lightData.trafficLights || []).length} semáforos`);
     } catch (err) {
       showToast(`Error sincronizando REST: ${err.message}`);
     }
@@ -562,14 +599,14 @@
           <div>
             <strong>🚦 ${l.id} — ${l.name}</strong> ·
             Estado: <b>${l.color}</b> (${l.controlMode}) ·
-            TCP: <b>${l.connected ? 'Conectado' : 'Desconectado'}</b> ·
+            Controlador: <b>${l.connected ? 'Conectado' : 'Desconectado'}</b> ·
             Último cambio: ${l.lastChangedBy}
           </div>
           <div style="display:flex;gap:6px;">
             <button class="btn btn-success btn-sm" data-cmd="${l.id}|GREEN|MANUAL">Verde</button>
             <button class="btn btn-secondary btn-sm" data-cmd="${l.id}|YELLOW|MANUAL">Amarillo</button>
             <button class="btn btn-secondary btn-sm" data-cmd="${l.id}|RED|MANUAL">Rojo</button>
-            <button class="btn btn-primary btn-sm" data-cmd="${l.id}|${l.color}|AUTO">Modo AUTO</button>
+            <button class="btn btn-primary btn-sm" data-cmd="${l.id}|${l.color}|AUTO">Ciclo automático</button>
           </div>`;
         return;
       }
@@ -608,7 +645,7 @@
             <span>${l.id} · ${l.zone}</span>
           </div>
           <span class="status-tag ${l.connected ? 'tag-MOVING' : 'tag-OFFLINE'}">
-            ${l.connected ? 'TCP OK' : 'OFFLINE'} · ${l.controlMode}
+             ${l.connected ? 'Conectado' : 'Desconectado'} · ${l.controlMode === 'AUTO' ? 'Automático' : 'Manual'}
           </span>
         </div>
         <div class="light-meta">
@@ -619,7 +656,7 @@
           <button class="ctrl-btn ${l.color === 'GREEN' ? 'active-GREEN' : ''}" data-cmd="${l.id}|GREEN|MANUAL">VERDE</button>
           <button class="ctrl-btn ${l.color === 'YELLOW' ? 'active-YELLOW' : ''}" data-cmd="${l.id}|YELLOW|MANUAL">AMARILLO</button>
           <button class="ctrl-btn ${l.color === 'RED' ? 'active-RED' : ''}" data-cmd="${l.id}|RED|MANUAL">ROJO</button>
-          <button class="ctrl-btn ${l.controlMode === 'AUTO' ? 'active-AUTO' : ''}" data-cmd="${l.id}|${l.color}|AUTO">AUTO</button>
+          <button class="ctrl-btn ${l.controlMode === 'AUTO' ? 'active-AUTO' : ''}" data-cmd="${l.id}|${l.color}|AUTO">AUTOMÁTICO</button>
         </div>
       </div>`
       )
@@ -698,7 +735,7 @@
     const container = document.getElementById('vehicles-list');
     const vehicles = Array.from(state.vehicles.values()).sort((a, b) => a.id.localeCompare(b.id));
     if (vehicles.length === 0) {
-      container.innerHTML = '<div class="empty-state">Esperando telemetría MQTT de vehículos...</div>';
+      container.innerHTML = '<div class="empty-state">Esperando posiciones de vehículos...</div>';
       return;
     }
 

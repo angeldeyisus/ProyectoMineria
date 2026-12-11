@@ -122,6 +122,13 @@ body {
   transform: scale(0.98);
 }
 
+.btn:focus-visible,
+.ctrl-btn:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
 .btn-primary {
   background: var(--amber);
   color: #0b1220;
@@ -275,6 +282,31 @@ body {
   font-size: 0.75rem;
   color: var(--text-muted);
   display: block;
+}
+
+.protocol-panel {
+  display: block;
+}
+
+.protocol-panel > summary,
+.channel-options > summary {
+  cursor: pointer;
+  padding: 12px 15px;
+  font-weight: 600;
+}
+
+.protocol-content {
+  border-top: 1px solid var(--border);
+}
+
+.channel-options {
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.channel-options > summary {
+  padding: 8px 14px;
 }
 
 .map-legend {
@@ -642,6 +674,44 @@ body {
   font-size: 0.8rem;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   max-width: 340px;
+}
+
+.confirm-dialog {
+  position: fixed;
+  margin: auto;
+  width: min(440px, calc(100% - 32px));
+  padding: 22px;
+  color: var(--text-main);
+  background: var(--bg-panel);
+  border: 1px solid var(--amber);
+  border-radius: 12px;
+  box-shadow: 0 22px 70px rgba(0, 0, 0, 0.65);
+}
+
+.confirm-dialog::backdrop {
+  background: rgba(2, 6, 23, 0.8);
+}
+
+.confirm-dialog h2 {
+  font-size: 1.1rem;
+  margin-bottom: 12px;
+}
+
+.confirm-dialog p {
+  margin-bottom: 12px;
+}
+
+.confirm-dialog .confirm-hint {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 18px;
+  flex-wrap: wrap;
 }
 
 @media (max-width: 1120px) {
